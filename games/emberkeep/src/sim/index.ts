@@ -27,10 +27,12 @@ import {
   AdvanceTime,
   CaptureInput,
   HandleFlowAndSettings,
+  HandleForgePurchases,
   SpawnInitialWorld,
   isPlaying,
 } from './systems/flow.ts';
 import {
+  ApplyZoneTransition,
   SnapshotPrevTransforms,
   StepPlayerInputAndMovement,
   StepPlayerInteract,
@@ -57,6 +59,7 @@ export const update = Game.Schedule(
   CaptureInput,
   HandleFlowAndSettings,
   Game.Schedule.applyDeferred(),
+  HandleForgePurchases,
   Game.Schedule.applyStateTransitions(),
   AdvanceTime,
   Game.Schedule.when(
@@ -65,6 +68,7 @@ export const update = Game.Schedule(
     StepPlayerInputAndMovement,
     StepPlayerInteract,
     ResolveCombatHits,
+    ApplyZoneTransition,
     Game.Schedule.applyDeferred(),
   ),
   Game.Schedule.applyStateTransitions(),

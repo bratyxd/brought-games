@@ -1,11 +1,21 @@
-import { Clock, Collide2, Vec2 } from 'brought/core';
-import { computePotionHeal, deadlineFromSec, normalizeDirection } from '../helpers.ts';
+import { Clock, Collide2, Command, Vec2 } from 'brought/core';
 import {
+  buildEnemyDraft,
+  computePotionHeal,
+  deadlineFromSec,
+  normalizeDirection,
+} from '../helpers.ts';
+import {
+  ActorRenderable,
   ActorVisual,
   AimActionIntent,
   Collider,
+  EnemyAiState,
+  EnemyData,
+  EnemyTag,
   FeedbackEvent,
   Game,
+  GameFlow,
   Health,
   Input,
   PlayerCombatState,
@@ -18,8 +28,17 @@ import {
   Tuning,
   UiIntent,
   WorldProgress,
+  ZoneScope,
+  initialPointerHold,
 } from '../schema.ts';
-import { findTriggeredPortal, getZoneWalls } from '../zones.ts';
+import {
+  findNearbyClosedChest,
+  findNearbyInteractable,
+  findTriggeredPortal,
+  getZoneDef,
+  getZoneEntryPoint,
+  getZoneWalls,
+} from '../zones.ts';
 
 export const SnapshotPrevTransforms = Game.System(
   'Emberkeep/SnapshotPrevTransforms',
@@ -412,7 +431,12 @@ export const StepPlayerInteract = Game.System(
       input: Game.System.readResource(Input),
       time: Game.System.readResource(Time),
       tuning: Game.System.readResource(Tuning),
+      progress: Game.System.writeResource(WorldProgress),
       toast: Game.System.writeResource(ToastState),
+      pointerHold: Game.System.writeResource(PointerHold),
+    },
+    nextMachines: {
+      flow: Game.System.nextState(GameFlow),
     },
     events: {
       uiIntents: Game.System.readEvent(UiIntent),
@@ -429,19 +453,26 @@ export const StepPlayerInteract = Game.System(
       }),
     },
   },
-  ({ resources, events, queries }) => {
+  ({ resources, nextMachines, events, queries }) => {
     const input = resources.input.get();
     const time = resources.time.get();
     const tuning = resources.tuning.get();
+    const progress = resources.progress.get();
 
     let wantPotion = input.actions.potion.pressed;
+    let wantInteract = input.actions.interact.pressed;
+    let wantOpenForge = false;
     for (const intent of events.uiIntents.all()) {
       if (intent._tag === 'usePotion') {
         wantPotion = true;
+      } else if (intent._tag === 'interact') {
+        wantInteract = true;
+      } else if (intent._tag === 'openForge') {
+        wantOpenForge = true;
       }
     }
 
-    if (!wantPotion) {
+    if (!wantPotion && !wantInteract && !wantOpenForge) {
       return;
     }
 
@@ -449,48 +480,286 @@ export const StepPlayerInteract = Game.System(
       if (count === 0) continue;
       const pPos = transform[0]!;
       const pHealth = health[0]!;
-      const pStats = stats[0]!;
+      let pStats = stats[0]!;
 
-      const potionReady =
-        pStats.potionCooldownUntil === null || Clock.reached(time, pStats.potionCooldownUntil);
-      if (!potionReady) {
-        return;
+      // 1. Direct Forge open intent (when near blacksmith) or E interact
+      if (wantInteract || wantOpenForge) {
+        const nearItem = findNearbyInteractable(
+          progress.zoneId,
+          pPos.x,
+          pPos.y,
+          tuning.player.interactRadius,
+          progress.cryptGateUnlocked,
+        );
+
+        if (nearItem !== null) {
+          if (nearItem.kind === 'forge') {
+            resources.pointerHold.set(initialPointerHold());
+            const res = nextMachines.flow.transition({ from: 'Playing', to: 'Forge' });
+            if (res.ok) {
+              events.feedback.emit({ _tag: 'ui_click' });
+            }
+            return;
+          }
+
+          if (wantInteract && nearItem.kind === 'shrine') {
+            health[0] = { current: pHealth.max, max: pHealth.max };
+            pStats = {
+              ...pStats,
+              potions: Math.max(pStats.potions, pStats.maxPotions),
+            };
+            stats[0] = pStats;
+            // Respawn non-boss enemies cleanly while keeping chests, key, gate, and boss defeat
+            const bossOnly = progress.defeatedSpawnIds.filter((id) => id === 'sanctum_warden');
+            resources.progress.update((p) => ({
+              ...p,
+              defeatedSpawnIds: bossOnly,
+            }));
+            resources.toast.set({
+              code: 'shrine_rested',
+              amount: 0,
+              expireAt: deadlineFromSec(time, 2.0),
+            });
+            events.feedback.emit({
+              _tag: 'shrine_rested',
+              x: nearItem.x,
+              y: nearItem.y,
+            });
+            return;
+          }
+
+          if (wantInteract && nearItem.kind === 'crypt_gate') {
+            if (progress.hasCryptKey) {
+              resources.progress.update((p) => ({
+                ...p,
+                cryptGateUnlocked: true,
+              }));
+              resources.toast.set({
+                code: 'gate_unlocked',
+                amount: 0,
+                expireAt: deadlineFromSec(time, 2.4),
+              });
+              events.feedback.emit({
+                _tag: 'gate_unlocked',
+                x: nearItem.x,
+                y: nearItem.y,
+              });
+            } else {
+              resources.toast.set({
+                code: 'gate_locked',
+                amount: 0,
+                expireAt: deadlineFromSec(time, 2.0),
+              });
+              events.feedback.emit({ _tag: 'ui_denied' });
+            }
+            return;
+          }
+        }
+
+        if (wantInteract) {
+          const chest = findNearbyClosedChest(
+            progress.zoneId,
+            pPos.x,
+            pPos.y,
+            tuning.player.interactRadius,
+            progress.openedChests,
+          );
+          if (chest !== null) {
+            pStats = {
+              ...pStats,
+              gold: pStats.gold + chest.gold,
+              potions: pStats.potions + chest.potions,
+            };
+            stats[0] = pStats;
+
+            const grantsKey = chest.grantsCryptKey === true;
+            resources.progress.update((p) => ({
+              ...p,
+              openedChests: [...p.openedChests, chest.id],
+              goldCollected: p.goldCollected + chest.gold,
+              hasCryptKey: p.hasCryptKey || grantsKey,
+            }));
+
+            events.feedback.emit({
+              _tag: 'chest_opened',
+              x: chest.x,
+              y: chest.y,
+              gold: chest.gold,
+              potions: chest.potions,
+            });
+
+            if (grantsKey) {
+              events.feedback.emit({
+                _tag: 'key_obtained',
+                x: chest.x,
+                y: chest.y,
+              });
+              resources.toast.set({
+                code: 'key_obtained',
+                amount: 0,
+                expireAt: deadlineFromSec(time, 2.6),
+              });
+            } else {
+              resources.toast.set({
+                code: 'chest_opened',
+                amount: chest.gold,
+                expireAt: deadlineFromSec(time, 2.0),
+              });
+            }
+            return;
+          }
+        }
       }
-      if (pStats.potions <= 0) {
-        resources.toast.set({
-          code: 'no_potions',
-          amount: 0,
-          expireAt: deadlineFromSec(time, 1.5),
+
+      // 2. Drink Healing Potion
+      if (wantPotion) {
+        const potionReady =
+          pStats.potionCooldownUntil === null || Clock.reached(time, pStats.potionCooldownUntil);
+        if (!potionReady) {
+          return;
+        }
+        if (pStats.potions <= 0) {
+          resources.toast.set({
+            code: 'no_potions',
+            amount: 0,
+            expireAt: deadlineFromSec(time, 1.5),
+          });
+          events.feedback.emit({ _tag: 'ui_denied' });
+          return;
+        }
+        if (pHealth.current >= pHealth.max) {
+          resources.toast.set({
+            code: 'hp_full',
+            amount: 0,
+            expireAt: deadlineFromSec(time, 1.5),
+          });
+          events.feedback.emit({ _tag: 'ui_denied' });
+          return;
+        }
+
+        const healAmount = computePotionHeal(pStats.satchelTier, tuning);
+        const nextHp = Math.min(pHealth.max, pHealth.current + healAmount);
+        const actualHealed = nextHp - pHealth.current;
+
+        health[0] = { current: nextHp, max: pHealth.max };
+        stats[0] = {
+          ...pStats,
+          potions: pStats.potions - 1,
+          potionCooldownUntil: deadlineFromSec(time, tuning.player.potionCooldownSec),
+        };
+        events.feedback.emit({
+          _tag: 'potion_used',
+          x: pPos.x,
+          y: pPos.y,
+          healed: actualHealed,
         });
-        events.feedback.emit({ _tag: 'ui_denied' });
-        return;
       }
-      if (pHealth.current >= pHealth.max) {
-        resources.toast.set({
-          code: 'hp_full',
-          amount: 0,
-          expireAt: deadlineFromSec(time, 1.5),
-        });
-        events.feedback.emit({ _tag: 'ui_denied' });
-        return;
-      }
+    }
+  },
+);
 
-      const healAmount = computePotionHeal(pStats.satchelTier, tuning);
-      const nextHp = Math.min(pHealth.max, pHealth.current + healAmount);
-      const actualHealed = nextHp - pHealth.current;
+export const ApplyZoneTransition = Game.System(
+  'Emberkeep/ApplyZoneTransition',
+  {
+    resources: {
+      time: Game.System.readResource(Time),
+      tuning: Game.System.readResource(Tuning),
+      progress: Game.System.writeResource(WorldProgress),
+      toast: Game.System.writeResource(ToastState),
+    },
+    events: {
+      feedback: Game.System.writeEvent(FeedbackEvent),
+    },
+    queries: {
+      players: Game.Query({
+        selection: {
+          transform: Game.Query.write(Transform2D.Transform2D),
+          previous: Game.Query.write(Transform2D.PreviousTransform2D),
+          combat: Game.Query.write(PlayerCombatState),
+        },
+        with: [PlayerTag],
+      }),
+    },
+    commands: Command.allow(
+      Command.despawnsScope(ZoneScope),
+      Command.spawns(
+        EnemyTag,
+        Transform2D.Transform2D,
+        Transform2D.PreviousTransform2D,
+        ActorRenderable,
+        ActorVisual,
+        Collider,
+        Health,
+        EnemyData,
+        EnemyAiState,
+      ),
+    ),
+  },
+  ({ resources, events, queries, commands }) => {
+    const progress = resources.progress.get();
+    const pending = progress.pendingZoneEntry;
+    if (pending === null) {
+      return;
+    }
 
-      health[0] = { current: nextHp, max: pHealth.max };
-      stats[0] = {
-        ...pStats,
-        potions: pStats.potions - 1,
-        potionCooldownUntil: deadlineFromSec(time, tuning.player.potionCooldownSec),
+    const time = resources.time.get();
+    const tuning = resources.tuning.get();
+    const prevZoneId = progress.zoneId;
+    const nextZoneId = pending.zoneId;
+    const arrival = getZoneEntryPoint(nextZoneId, pending.entry);
+
+    // Despawn all entities in the old zone
+    commands.despawnScope(ZoneScope);
+
+    // Teleport player writing BOTH Transform2D and PreviousTransform2D (zero interpolation streak!)
+    for (const { count, transform, previous, combat } of queries.players.each()) {
+      if (count === 0) continue;
+      const arrivedTransform = {
+        x: arrival.x,
+        y: arrival.y,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
       };
-      events.feedback.emit({
-        _tag: 'potion_used',
-        x: pPos.x,
-        y: pPos.y,
-        healed: actualHealed,
+      transform[0] = arrivedTransform;
+      previous[0] = arrivedTransform;
+
+      const curState = combat.get(0)._tag;
+      if (curState !== 'idle') {
+        const resetRes = combat.transition(0, { from: curState, to: 'idle' });
+        if (!resetRes.ok) {
+          // ignored
+        }
+      }
+    }
+
+    // Spawn undefeated enemies belonging to the destination zone
+    const nextZone = getZoneDef(nextZoneId);
+    for (const spawn of nextZone.enemySpawns) {
+      if (progress.defeatedSpawnIds.includes(spawn.spawnId)) {
+        continue;
+      }
+      commands.spawnIn(ZoneScope, buildEnemyDraft(spawn, tuning));
+    }
+
+    resources.progress.update((p) => ({
+      ...p,
+      zoneId: nextZoneId,
+      pendingZoneEntry: null,
+    }));
+
+    if (nextZoneId === 'sanctum' && !progress.bossDefeated) {
+      resources.toast.set({
+        code: 'sanctum_sealed',
+        amount: 0,
+        expireAt: deadlineFromSec(time, 2.4),
       });
     }
+
+    events.feedback.emit({
+      _tag: 'zone_changed',
+      from: prevZoneId,
+      to: nextZoneId,
+    });
   },
 );

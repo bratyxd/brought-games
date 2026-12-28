@@ -1,5 +1,6 @@
 import { Clock, Command, Condition, InputCapture } from 'brought/core';
-import { buildFreshPlayerDraft } from '../helpers.ts';
+import type { UpgradeTrack } from '../../data/schemas.ts';
+import { buildFreshPlayerDraft, deadlineFromSec } from '../helpers.ts';
 import {
   ActorRenderable,
   ActorVisual,
@@ -28,6 +29,7 @@ import {
 
 export const isPlaying = Condition.inState(GameFlow, 'Playing');
 export const notPlaying = Condition.not(isPlaying);
+export const isForge = Condition.inState(GameFlow, 'Forge');
 
 export const CaptureInput = InputCapture.system(Game, {
   name: 'Emberkeep/CaptureInput',
@@ -264,6 +266,177 @@ export const HandleFlowAndSettings = Game.System(
           events.feedback.emit({ _tag: 'ui_click' });
         }
       }
+    }
+  },
+);
+
+export const HandleForgePurchases = Game.System(
+  'Emberkeep/HandleForgePurchases',
+  {
+    when: [isForge],
+    resources: {
+      input: Game.System.readResource(Input),
+      time: Game.System.readResource(Time),
+      tuning: Game.System.readResource(Tuning),
+      toast: Game.System.writeResource(ToastState),
+    },
+    events: {
+      uiIntents: Game.System.readEvent(UiIntent),
+      feedback: Game.System.writeEvent(FeedbackEvent),
+    },
+    queries: {
+      players: Game.Query({
+        selection: {
+          health: Game.Query.write(Health),
+          stats: Game.Query.write(PlayerStats),
+        },
+        with: [PlayerTag],
+      }),
+    },
+  },
+  ({ resources, events, queries }) => {
+    const input = resources.input.get();
+    const time = resources.time.get();
+    const tuning = resources.tuning.get();
+
+    let requestedTrack: UpgradeTrack | null = null;
+    if (input.actions.forgeBlade.pressed) {
+      requestedTrack = 'blade';
+    } else if (input.actions.forgeArmor.pressed) {
+      requestedTrack = 'armor';
+    } else if (input.actions.forgeSatchel.pressed) {
+      requestedTrack = 'satchel';
+    }
+
+    for (const intent of events.uiIntents.all()) {
+      if (intent._tag === 'buyUpgrade') {
+        requestedTrack = intent.track;
+      }
+    }
+
+    if (requestedTrack === null) {
+      return;
+    }
+
+    for (const { count, health, stats } of queries.players.each()) {
+      if (count === 0) continue;
+      const pHealth = health[0]!;
+      const pStats = stats[0]!;
+
+      if (requestedTrack === 'blade') {
+        const costs = tuning.progression.bladeCosts;
+        if (pStats.bladeTier >= costs.length) {
+          resources.toast.set({
+            code: 'upgrade_maxed',
+            amount: 0,
+            expireAt: deadlineFromSec(time, 1.6),
+          });
+          events.feedback.emit({ _tag: 'ui_denied' });
+          return;
+        }
+        const cost = costs[pStats.bladeTier]!;
+        if (pStats.gold < cost) {
+          resources.toast.set({
+            code: 'insufficient_gold',
+            amount: cost,
+            expireAt: deadlineFromSec(time, 1.6),
+          });
+          events.feedback.emit({ _tag: 'ui_denied' });
+          return;
+        }
+        const nextTier = pStats.bladeTier + 1;
+        stats[0] = {
+          ...pStats,
+          gold: pStats.gold - cost,
+          bladeTier: nextTier,
+        };
+        resources.toast.set({
+          code: 'upgrade_bought',
+          amount: nextTier,
+          expireAt: deadlineFromSec(time, 1.8),
+        });
+        events.feedback.emit({ _tag: 'upgrade_purchased', track: 'blade', tier: nextTier });
+        return;
+      }
+
+      if (requestedTrack === 'armor') {
+        const costs = tuning.progression.armorCosts;
+        if (pStats.armorTier >= costs.length) {
+          resources.toast.set({
+            code: 'upgrade_maxed',
+            amount: 0,
+            expireAt: deadlineFromSec(time, 1.6),
+          });
+          events.feedback.emit({ _tag: 'ui_denied' });
+          return;
+        }
+        const cost = costs[pStats.armorTier]!;
+        if (pStats.gold < cost) {
+          resources.toast.set({
+            code: 'insufficient_gold',
+            amount: cost,
+            expireAt: deadlineFromSec(time, 1.6),
+          });
+          events.feedback.emit({ _tag: 'ui_denied' });
+          return;
+        }
+        const nextTier = pStats.armorTier + 1;
+        const hpBonus = tuning.progression.armorHpBonus;
+        const nextMax = pHealth.max + hpBonus;
+        health[0] = {
+          current: Math.min(nextMax, pHealth.current + hpBonus),
+          max: nextMax,
+        };
+        stats[0] = {
+          ...pStats,
+          gold: pStats.gold - cost,
+          armorTier: nextTier,
+        };
+        resources.toast.set({
+          code: 'upgrade_bought',
+          amount: nextTier,
+          expireAt: deadlineFromSec(time, 1.8),
+        });
+        events.feedback.emit({ _tag: 'upgrade_purchased', track: 'armor', tier: nextTier });
+        return;
+      }
+
+      // satchel
+      const costs = tuning.progression.satchelCosts;
+      if (pStats.satchelTier >= costs.length) {
+        resources.toast.set({
+          code: 'upgrade_maxed',
+          amount: 0,
+          expireAt: deadlineFromSec(time, 1.6),
+        });
+        events.feedback.emit({ _tag: 'ui_denied' });
+        return;
+      }
+      const cost = costs[pStats.satchelTier]!;
+      if (pStats.gold < cost) {
+        resources.toast.set({
+          code: 'insufficient_gold',
+          amount: cost,
+          expireAt: deadlineFromSec(time, 1.6),
+        });
+        events.feedback.emit({ _tag: 'ui_denied' });
+        return;
+      }
+      const nextTier = pStats.satchelTier + 1;
+      const potionBonus = tuning.progression.satchelPotionBonus;
+      stats[0] = {
+        ...pStats,
+        gold: pStats.gold - cost,
+        satchelTier: nextTier,
+        maxPotions: pStats.maxPotions + potionBonus,
+        potions: pStats.potions + potionBonus,
+      };
+      resources.toast.set({
+        code: 'upgrade_bought',
+        amount: nextTier,
+        expireAt: deadlineFromSec(time, 1.8),
+      });
+      events.feedback.emit({ _tag: 'upgrade_purchased', track: 'satchel', tier: nextTier });
     }
   },
 );
