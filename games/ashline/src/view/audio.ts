@@ -144,6 +144,9 @@ export function createAshlineAudio(): AshlineAudioController {
 
     syncState(view: ViewStateSnapshot): void {
       lastView = view;
+      if (audioService.isMuted('master') !== view.settings.muted) {
+        audioService.setMuted('master', view.settings.muted);
+      }
       ensureLoops(view);
     },
 

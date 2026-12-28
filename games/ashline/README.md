@@ -25,7 +25,7 @@ Command a 4-car armored steam train — **Locomotive Cab**, **Boiler/Furnace Car
 - **2D Cutaway Orientation**: The train travels left-to-right across 3 horizontal track lanes so players have generous forward sightlines for incoming rockfalls, broken rails, and salvage crates while still seeing the full 4-car cutaway interior at both `800×600` and `1280×720+`.
 - **Route Leg Pacing**: Route legs are tuned to ~105–145 seconds (~2 minutes) at Cruise/Full Steam so every session is crisp and punchy, with 5 interconnected Frontier Outposts (**Cinderpost**, **Rustwater Crossing**, **Slagworks Depot**, **Brimstone Junction**, **Ironspire Citadel**) whose prosperity upgrades as contracts are completed.
 - **Local Persistent Save**: Campaign progression (current town, outpost prosperity, scrap, fuel, hull, and Boiler/Turret/Armor/Harpoon upgrade tiers) is serialized via Ritmo `Snapshot.save` and stored in browser `localStorage` strictly inside `src/view/persistence.ts`, keeping `src/sim/` 100% pure headless ECS.
-- **Zero-Fuel Anti-Softlock**: Coal feeding draws from train fuel reserves; if fuel reaches `0` mid-leg, the train retains minimal emergency ember crawl speed (`20%`) and players can still salvage fuel from trackside crates/wrecks or retry the leg cleanly.
+- **Zero-Fuel Anti-Softlock**: Coal feeding draws from train fuel reserves; if fuel reaches `0` mid-leg, the train retains minimal emergency ember crawl speed (`22%`) and players can still salvage fuel from trackside crates/wrecks or retry the leg cleanly.
 - **WebGPU-First & VSync**: Renders with `preference: ['webgpu', 'webgl']` (never `'canvas'`), fixed 60 Hz deterministic simulation ticks, and VSync-locked `requestAnimationFrame` presentation with interpolated transforms.
 
 ## References

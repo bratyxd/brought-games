@@ -71,9 +71,11 @@ export async function mountAshlineGame(
   let sendUiIntent: (
     intent: Parameters<typeof Events.send<any, typeof UiIntent>>[2],
   ) => void = () => {};
+  let canClickRally: (isRightClick: boolean) => boolean = () => true;
 
   const worldRenderer = createAshlineWorldRenderer(renderer, sheet, {
-    onStationClick: (station: StationId) => {
+    onStationClick: (station: StationId, isRightClick: boolean) => {
+      if (!canClickRally(isRightClick)) return;
       sendUiIntent({
         kind: 'rally_bot',
         botSlot: 0,
@@ -81,7 +83,8 @@ export async function mountAshlineGame(
         station,
       });
     },
-    onCrisisClick: (entityId: number) => {
+    onCrisisClick: (entityId: number, isRightClick: boolean) => {
+      if (!canClickRally(isRightClick)) return;
       sendUiIntent({
         kind: 'rally_bot',
         botSlot: 0,
@@ -89,15 +92,14 @@ export async function mountAshlineGame(
         targetEntityId: entityId,
       });
     },
-    onCrewClick: (entityId: number, downed: boolean) => {
-      if (downed) {
-        sendUiIntent({
-          kind: 'rally_bot',
-          botSlot: 0,
-          targetKind: 'revive',
-          targetEntityId: entityId,
-        });
-      }
+    onCrewClick: (entityId: number, downed: boolean, isRightClick: boolean) => {
+      if (!downed || !canClickRally(isRightClick)) return;
+      sendUiIntent({
+        kind: 'rally_bot',
+        botSlot: 0,
+        targetKind: 'revive',
+        targetEntityId: entityId,
+      });
     },
   });
 
@@ -116,6 +118,11 @@ export async function mountAshlineGame(
 
   sendUiIntent = (intent) => {
     Events.send(runtime, UiIntent, intent);
+  };
+  canClickRally = (isRightClick: boolean) => {
+    if (isRightClick) return true;
+    const player = Inspector.run(runtime, InspectViewState).crew.find((c) => c.isPlayer);
+    return !player || player.operatingStation === null;
   };
 
   const initRes = runtime.tick(setup);

@@ -42,7 +42,7 @@ const STATION_ACCENTS: Readonly<Record<StationId, number>> = {
 
 export function createTrainVisualRig(
   sheet: PIXI.Spritesheet,
-  onStationClick: (station: StationId) => void,
+  onStationClick: (station: StationId, isRightClick: boolean) => void,
 ): TrainVisualRig {
   const tex = (name: AtlasFrameName): PIXI.Texture => sheet.textures[name]!;
 
@@ -130,8 +130,10 @@ export function createTrainVisualRig(
     node.eventMode = 'static';
     node.cursor = 'pointer';
     node.hitArea = new PIXI.Circle(0, 0, cfg.radius * 0.88);
-    node.on('pointertap', () => onStationClick(stationId));
-    node.on('rightclick', () => onStationClick(stationId));
+    node.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
+      if (e.button === 0) onStationClick(stationId, false);
+    });
+    node.on('rightclick', () => onStationClick(stationId, true));
 
     const ring = new PIXI.Graphics()
       .circle(0, 0, 17)

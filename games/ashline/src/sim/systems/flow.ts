@@ -316,8 +316,11 @@ export const HandleFlowAndIntents = Game.System(
       }
     }
 
-    // Keyboard Enter confirm on menu/modal screens
-    if (input.actions.confirm.pressed) {
+    // Keyboard Enter or Gamepad South (A) confirm on menu/modal screens
+    const confirmPressed =
+      input.actions.confirm.pressed ||
+      (flow._tag !== 'Running' && flow._tag !== 'Paused' && input.actions.primary.pressed);
+    if (confirmPressed) {
       if (flow._tag === 'Title') {
         const fresh = createInitialCampaignState(tuning, frontier);
         resources.campaign.set(fresh);

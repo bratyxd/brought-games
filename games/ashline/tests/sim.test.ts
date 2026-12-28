@@ -125,4 +125,33 @@ describe('Ashline ECS flow, determinism, and snapshot round-trip', () => {
     const roundTrip = assertSnapshotRoundTrip(runtime);
     expect(roundTrip.checksumAfter).toBe(roundTrip.checksumBefore);
   });
+
+  it('supports Gamepad A/South (primary) to confirm menus and depart route legs', () => {
+    const runtime = makeSimulation({
+      seed: 0x50074,
+      audio: createNoopAudioService(),
+      controls: makeScriptedControls(
+        [],
+        [
+          { frame: 2, press: ['south'] },
+          { frame: 3, release: ['south'] },
+          { frame: 5, press: ['south'] },
+          { frame: 6, release: ['south'] },
+        ],
+      ),
+      debug: Debug.enable({ hostClock: HostClock.test() }),
+    });
+    expect(runtime.tick(setup).ok).toBe(true);
+    expect(Inspector.run(runtime, InspectViewState).flow).toBe('Title');
+
+    // Frame 2 press transitions Title -> RouteMap
+    expect(stepFixedTicks(runtime, update, 3).ok).toBe(true);
+    expect(Inspector.run(runtime, InspectViewState).flow).toBe('RouteMap');
+
+    // Frame 5 press transitions RouteMap -> Running
+    expect(stepFixedTicks(runtime, update, 3).ok).toBe(true);
+    const view = Inspector.run(runtime, InspectViewState);
+    expect(view.flow).toBe('Running');
+    expect(view.crew.length).toBe(4);
+  });
 });

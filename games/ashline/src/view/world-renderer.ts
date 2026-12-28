@@ -52,8 +52,8 @@ const RenderClockSvc = Descriptor.Service<{ readonly alpha: number }>()('Ashline
 const AtlasSvc = Descriptor.Service<PIXI.Spritesheet>()('Ashline/Atlas');
 
 interface WorldClickCallbacks {
-  readonly onCrisisClick: (entityId: number) => void;
-  readonly onCrewClick: (entityId: number, downed: boolean) => void;
+  readonly onCrisisClick: (entityId: number, isRightClick: boolean) => void;
+  readonly onCrewClick: (entityId: number, downed: boolean, isRightClick: boolean) => void;
 }
 const WorldCallbacksSvc = Descriptor.Service<WorldClickCallbacks>()('Ashline/WorldCallbacks');
 
@@ -233,8 +233,10 @@ const RenderCrises = RenderSync.system(Game, {
     node.eventMode = 'static';
     node.cursor = 'pointer';
     node.hitArea = new PIXI.Circle(0, 0, 22);
-    node.on('pointertap', () => services.callbacks.onCrisisClick(entity));
-    node.on('rightclick', () => services.callbacks.onCrisisClick(entity));
+    node.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
+      if (e.button === 0) services.callbacks.onCrisisClick(entity, false);
+    });
+    node.on('rightclick', () => services.callbacks.onCrisisClick(entity, true));
 
     const frame: AtlasFrameName = renderable.kind === 'fire' ? 'fx_fire_0' : 'fx_breach';
     const spr = new PIXI.Sprite(services.atlas.textures[frame]!);
@@ -339,13 +341,14 @@ const RenderCrew = RenderSync.system(Game, {
     hpBar.fill.label = 'hpFill';
     node.addChild(hpBar.root);
 
-    node.on('pointertap', () => {
+    node.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
+      if (e.button !== 0) return;
       const downed = (node as PIXI.Container & { __ashlineDowned?: boolean }).__ashlineDowned === true;
-      services.callbacks.onCrewClick(entity, downed);
+      services.callbacks.onCrewClick(entity, downed, false);
     });
     node.on('rightclick', () => {
       const downed = (node as PIXI.Container & { __ashlineDowned?: boolean }).__ashlineDowned === true;
-      services.callbacks.onCrewClick(entity, downed);
+      services.callbacks.onCrewClick(entity, downed, true);
     });
 
     return node;
@@ -488,9 +491,9 @@ interface ParallaxProp {
 }
 
 export interface WorldRendererCallbacks {
-  readonly onStationClick: (station: StationId) => void;
-  readonly onCrisisClick: (entityId: number) => void;
-  readonly onCrewClick: (entityId: number, downed: boolean) => void;
+  readonly onStationClick: (station: StationId, isRightClick: boolean) => void;
+  readonly onCrisisClick: (entityId: number, isRightClick: boolean) => void;
+  readonly onCrewClick: (entityId: number, downed: boolean, isRightClick: boolean) => void;
 }
 
 export interface AshlineWorldRenderer {
