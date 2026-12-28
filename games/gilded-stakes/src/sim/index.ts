@@ -1,11 +1,12 @@
 import { Clock, type Debug, Random, Snapshot } from '@typeonce/ritmo';
 import { type InputCapture, Keyboard } from '@typeonce/ritmo-browser';
 import { KEY_BINDINGS, type KeyBindings, KeyboardInput } from './controls.ts';
+import { initialMatchState, initialTurnState } from './rules.ts';
 import { Game, GameFlow, STEP, TurnPhase } from './schema.ts';
-import { initialMatchState, initialTurnState } from './systems.ts';
 import { type TuningData, tuningSchema } from './tuning.ts';
 
 export * from './controls.ts';
+export * from './rules.ts';
 export * from './schema.ts';
 export * from './systems.ts';
 export * from './tuning.ts';
