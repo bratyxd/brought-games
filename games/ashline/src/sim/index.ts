@@ -7,6 +7,7 @@ import {
   type Debug,
   type InputCapture,
 } from 'brought/core';
+import type * as Runtime from '@typeonce/ritmo/Runtime';
 import { DEFAULT_FRONTIER, DEFAULT_TUNING } from './data.ts';
 import {
   makeControls,
@@ -84,7 +85,7 @@ export interface MakeSimulationOptions {
   readonly audio?: AudioService;
 }
 
-export function makeSimulation(options: MakeSimulationOptions = {}) {
+export function makeInitialRuntimeConfig(options: Pick<MakeSimulationOptions, 'seed' | 'debug'> = {}) {
   const startTime = Clock.start(STEP);
   const initialCampaign = createInitialCampaignState(DEFAULT_TUNING, DEFAULT_FRONTIER);
   const initialTrain = createInitialTrainState(
@@ -94,14 +95,7 @@ export function makeSimulation(options: MakeSimulationOptions = {}) {
     initialCampaign.upgrades,
     startTime,
   );
-  const controls = options.controls ?? makeScriptedControls();
-  const audio = options.audio ?? createNoopAudioService();
-
-  const made = Game.Runtime.make({
-    services: Game.Runtime.services(
-      Game.Runtime.service(ControlsInput, controls),
-      Game.Runtime.service(AudioServiceDesc, audio),
-    ),
+  return {
     resources: {
       Time: startTime,
       Rng: Random.seed(options.seed ?? 0x4a511e01),
@@ -117,12 +111,38 @@ export function makeSimulation(options: MakeSimulationOptions = {}) {
     machines: Game.Runtime.machines(Game.Runtime.machine(GameFlow, { _tag: 'Title' })),
     saves: Snapshot.migrations(SAVE_FINGERPRINT),
     debug: options.debug,
+  };
+}
+
+export function makeSimulationWithServices<const Services extends Runtime.RuntimeServices>(
+  services: Services,
+  options: Pick<MakeSimulationOptions, 'seed' | 'debug'> = {},
+) {
+  const config = makeInitialRuntimeConfig(options);
+  const made = Game.Runtime.make({
+    services,
+    resources: config.resources,
+    machines: config.machines,
+    saves: config.saves,
+    debug: config.debug,
   });
 
   if (!made.ok) {
     throw new Error('Failed to create Ashline ECS runtime');
   }
   return made.value;
+}
+
+export function makeSimulation(options: MakeSimulationOptions = {}) {
+  const controls = options.controls ?? makeScriptedControls();
+  const audio = options.audio ?? createNoopAudioService();
+  return makeSimulationWithServices(
+    Game.Runtime.services(
+      Game.Runtime.service(ControlsInput, controls),
+      Game.Runtime.service(AudioServiceDesc, audio),
+    ),
+    options,
+  );
 }
 
 export type GameRuntime = ReturnType<typeof makeSimulation>;
