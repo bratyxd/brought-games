@@ -14,11 +14,11 @@ Begin in **Hearthglen Hamlet**, venture into the **Ashen Woods** to claim the **
 | Quick Dash (i-frames) | `Q` or `L` | — | `B` (East) / `RB` |
 | Interact (Shrine / Forge / Chest / Gate) | `E` | Click interact prompt | `Y` (North) |
 | Drink Healing Potion | `F` or `H` | Click Potion HUD button | `LB` |
-| Forge Upgrades (when Forge open) | `1` Blade · `2` Armor · `3` Satchel · `Esc` Close | Click upgrade cards / Close | D-Pad / Click |
+| Forge Upgrades (when Forge open) | `1` Blade · `2` Armor · `3` Satchel · `E` or `Esc` Close | Click upgrade cards / Close | `X` (West) Blade · `Y` (North) Armor · `B` (East) Satchel · `Start` Close |
 | Pause / Resume | `P` or `Esc` | Click Pause button | `Start` |
 | Restart Run (Defeat / Victory / Pause) | `R` (or `Enter` on outcome screen) | Click Restart button | `Select` |
-| Mute / Unmute Audio | `M` | Click Sound button | — |
-| Reduced Motion / Screen Shake Toggle | `V` | Click Motion button | — |
+| Mute / Unmute Audio | `M` | Click Sound button | `L3` (Left Stick) |
+| Reduced Motion / Screen Shake Toggle | `V` | Click Motion button | `R3` (Right Stick) |
 | Toggle Borderless Fullscreen (Desktop) | `F11` | — | — |
 
 ## Architecture & Verification

@@ -265,6 +265,9 @@ export function createHudView(params: {
       fontWeight: 'bold',
       fill: 0xead4aa,
       stroke: { color: 0x181425, width: 3 },
+      align: 'center',
+      wordWrap: true,
+      wordWrapWidth: 560,
       padding: 2,
     },
   });
@@ -851,12 +854,28 @@ export function createHudView(params: {
     screenH = Math.max(240, h);
 
     statsPlate.position.set(12, 12);
-    topBanner.position.set(Math.round(screenW * 0.5), 12);
-    bossBarGroup.position.set(0, 44);
-
     topRightGroup.position.set(Math.max(268, screenW - 280), 12);
 
+    const compactTop = screenW < 1040;
+    topBanner.position.set(Math.round(screenW * 0.5), 12);
+    if (compactTop) {
+      zoneTitleText.style.fontSize = 15;
+      zoneTitleText.position.set(0, 4);
+      questLineText.style.fontSize = 11.5;
+      questLineText.style.wordWrapWidth = Math.max(280, screenW - 32);
+      questLineText.position.set(0, 88);
+      bossBarGroup.position.set(0, 110);
+    } else {
+      zoneTitleText.style.fontSize = 16;
+      zoneTitleText.position.set(0, 0);
+      questLineText.style.fontSize = 12;
+      questLineText.style.wordWrapWidth = Math.max(360, screenW - 580);
+      questLineText.position.set(0, 22);
+      bossBarGroup.position.set(0, 44);
+    }
+
     bottomGroup.position.set(Math.round(screenW * 0.5), screenH - 10);
+    controlsFooter.style.fontSize = screenW < 960 ? 10 : 11;
     controlsFooter.position.set(0, 0);
     controlsFooter.visible = screenW >= 740;
     interactBtn.container.position.set(-124, -52);
