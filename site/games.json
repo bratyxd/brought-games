@@ -1,7 +1,32 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T11:00:58.349Z",
+  "updatedAt": "2026-12-28T14:05:14.435Z",
   "games": [
+    {
+      "slug": "ashline",
+      "title": "Ashline",
+      "description": "Command an armored frontier steam train and 3 smart AI crew bots across the Ash Wastes. Switch rails, stoke and vent the boiler, fire turrets and salvage harpoons, fight fires, and upgrade at frontier outposts.",
+      "tags": [
+        "2d",
+        "action",
+        "strategy",
+        "management",
+        "steampunk",
+        "train",
+        "webgpu"
+      ],
+      "controls": "WASD/Arrows Move or Operate · E Enter/Use Station · Q Dismount/Drop · Mouse Aim & Click Fire/Rally · 1/2/3 Rally Bots · P Pause · M Mute · V Reduced Motion",
+      "playPath": "games/ashline/",
+      "sourcePath": "games/ashline",
+      "cover": "games/ashline/cover.png",
+      "engineVersion": "0.1.0",
+      "rendererPreference": [
+        "webgpu",
+        "webgl"
+      ],
+      "addedAt": "2026-12-28T14:05:14.435Z",
+      "updatedAt": "2026-12-28T14:05:14.435Z"
+    },
     {
       "slug": "emberkeep",
       "title": "Emberkeep",
