@@ -178,12 +178,254 @@ export const StepEnemyAI = Game.System(
       let facingY = eVisual.facingY;
       let moving = false;
 
-      // Standard non-boss enemy archetypes (goblin, archer, skeleton, sentinel)
+      // Two-phase Dark Warden boss AI
       if (eData.kind === 'warden') {
-        // Warden boss AI is extended in Feature 6; keep facing & idle safe here
-        facingX = toPlayer.x;
-        facingY = toPlayer.y;
-        batch.visual[i] = { ...eVisual, facingX, facingY, moving: false };
+        const w = tuning.enemies.warden;
+        const isPhase2 = eData.phase >= 2;
+        const speed = isPhase2 ? w.moveSpeed * w.phase2SpeedFactor : w.moveSpeed;
+        const recoverSec = isPhase2 ? w.recoverSecP2 : w.recoverSecP1;
+        const rangedCooldownSec = isPhase2 ? 1.15 : 1.65;
+
+        if (aiState._tag === 'staggered') {
+          if (Clock.reached(time, aiState.endStep)) {
+            const tr = batch.ai.transition(i, { from: 'staggered', to: 'chase' });
+            if (!tr.ok) {
+              // ignored
+            }
+          }
+        } else if (aiState._tag === 'recover') {
+          facingX = toPlayer.x;
+          facingY = toPlayer.y;
+          if (Clock.reached(time, aiState.endStep)) {
+            const tr = batch.ai.transition(i, { from: 'recover', to: 'chase' });
+            if (!tr.ok) {
+              // ignored
+            }
+          }
+        } else if (aiState._tag === 'windup') {
+          facingX = aiState.dirX;
+          facingY = aiState.dirY;
+          if (Clock.reached(time, aiState.endStep)) {
+            if (aiState.attackKind === 'warden_volley') {
+              const count = isPhase2 ? w.volleyCountP2 : w.volleyCountP1;
+              const spreadRad = (w.volleySpreadDeg * Math.PI) / 180;
+              const baseAngle = Ops.atan2(aiState.dirY, aiState.dirX);
+              for (let b = 0; b < count; b++) {
+                const tFrac = count > 1 ? b / (count - 1) - 0.5 : 0;
+                const angle = baseAngle + tFrac * spreadRad;
+                const bx = Ops.cos(angle);
+                const by = Ops.sin(angle);
+                commands.spawnIn(
+                  ZoneScope,
+                  buildProjectileDraft({
+                    x: ePos.x + bx * (eRadius + 5),
+                    y: ePos.y + by * (eRadius + 5),
+                    dirX: bx,
+                    dirY: by,
+                    speed: tuning.projectiles.shadowBoltSpeed,
+                    radius: tuning.projectiles.shadowBoltRadius,
+                    damage: w.volleyDamage,
+                    kind: 'shadow_bolt',
+                    sourceKind: 'shadow_bolt',
+                    lifeSec: tuning.projectiles.shadowBoltLifeSec,
+                    time,
+                  }),
+                );
+              }
+              events.feedback.emit({
+                _tag: 'projectile_fired',
+                x: ePos.x,
+                y: ePos.y,
+                kind: 'shadow_bolt',
+              });
+              const tr = batch.ai.transition(i, {
+                from: 'windup',
+                to: 'active',
+                data: {
+                  endStep: deadlineFromSec(time, 0.1),
+                  attackKind: 'warden_volley',
+                  dirX: aiState.dirX,
+                  dirY: aiState.dirY,
+                  hasStruck: true,
+                },
+              });
+              if (!tr.ok) {
+                // ignored
+              }
+            } else if (aiState.attackKind === 'warden_charge') {
+              const tr = batch.ai.transition(i, {
+                from: 'windup',
+                to: 'active',
+                data: {
+                  endStep: deadlineFromSec(time, w.chargeActiveSec),
+                  attackKind: 'warden_charge',
+                  dirX: aiState.dirX,
+                  dirY: aiState.dirY,
+                  hasStruck: false,
+                },
+              });
+              if (!tr.ok) {
+                // ignored
+              }
+            } else {
+              const tr = batch.ai.transition(i, {
+                from: 'windup',
+                to: 'active',
+                data: {
+                  endStep: deadlineFromSec(time, w.cleaveActiveSec),
+                  attackKind: 'warden_cleave',
+                  dirX: aiState.dirX,
+                  dirY: aiState.dirY,
+                  hasStruck: false,
+                },
+              });
+              if (!tr.ok) {
+                // ignored
+              }
+            }
+          }
+        } else if (aiState._tag === 'active') {
+          facingX = aiState.dirX;
+          facingY = aiState.dirY;
+          if (aiState.attackKind === 'warden_charge') {
+            const moved = Collide2.moveCircle(
+              ePos,
+              { x: aiState.dirX * w.chargeSpeed * dt, y: aiState.dirY * w.chargeSpeed * dt },
+              eRadius,
+              { boxes: walls },
+            );
+            nextX = moved.position.x;
+            nextY = moved.position.y;
+            moving = true;
+            if (moved.blocked || Clock.reached(time, aiState.endStep)) {
+              const tr = batch.ai.transition(i, {
+                from: 'active',
+                to: 'recover',
+                data: { endStep: deadlineFromSec(time, w.chargeRecoverSec) },
+              });
+              if (!tr.ok) {
+                // ignored
+              }
+            }
+          } else {
+            if (aiState.attackKind === 'warden_cleave') {
+              const lunge = Collide2.moveCircle(
+                ePos,
+                { x: aiState.dirX * speed * 0.55 * dt, y: aiState.dirY * speed * 0.55 * dt },
+                eRadius,
+                { boxes: walls },
+              );
+              nextX = lunge.position.x;
+              nextY = lunge.position.y;
+              moving = true;
+            }
+            if (Clock.reached(time, aiState.endStep)) {
+              const tr = batch.ai.transition(i, {
+                from: 'active',
+                to: 'recover',
+                data: { endStep: deadlineFromSec(time, recoverSec) },
+              });
+              if (!tr.ok) {
+                // ignored
+              }
+            }
+          }
+        } else if (aiState._tag === 'idle') {
+          if (dist <= w.aggroRange) {
+            const tr = batch.ai.transition(i, { from: 'idle', to: 'chase' });
+            if (!tr.ok) {
+              // ignored
+            }
+          }
+        } else if (aiState._tag === 'chase') {
+          facingX = toPlayer.x;
+          facingY = toPlayer.y;
+          const rangedReady =
+            eData.cooldownUntil === null || Clock.reached(time, eData.cooldownUntil);
+
+          if (dist <= w.cleaveRange) {
+            const cleaveWindup = isPhase2 ? w.cleaveWindupSec * 0.85 : w.cleaveWindupSec;
+            const tr = batch.ai.transition(i, {
+              from: 'chase',
+              to: 'windup',
+              data: {
+                startStep: time.step,
+                endStep: deadlineFromSec(time, cleaveWindup),
+                attackKind: 'warden_cleave',
+                dirX: toPlayer.x,
+                dirY: toPlayer.y,
+                targetX: targetPos.x,
+                targetY: targetPos.y,
+              },
+            });
+            if (!tr.ok) {
+              // ignored
+            }
+          } else if (rangedReady) {
+            const useCharge = isPhase2 && eData.patternIndex % 2 === 0;
+            if (useCharge) {
+              const chargeDist = w.chargeSpeed * w.chargeActiveSec;
+              const tr = batch.ai.transition(i, {
+                from: 'chase',
+                to: 'windup',
+                data: {
+                  startStep: time.step,
+                  endStep: deadlineFromSec(time, w.chargeWindupSec),
+                  attackKind: 'warden_charge',
+                  dirX: toPlayer.x,
+                  dirY: toPlayer.y,
+                  targetX: ePos.x + toPlayer.x * chargeDist,
+                  targetY: ePos.y + toPlayer.y * chargeDist,
+                },
+              });
+              if (tr.ok) {
+                batch.data[i] = {
+                  ...eData,
+                  patternIndex: eData.patternIndex + 1,
+                  cooldownUntil: deadlineFromSec(time, rangedCooldownSec + w.chargeWindupSec + w.chargeActiveSec),
+                };
+              }
+            } else {
+              const volleyWindup = isPhase2 ? w.volleyWindupSec * 0.85 : w.volleyWindupSec;
+              const tr = batch.ai.transition(i, {
+                from: 'chase',
+                to: 'windup',
+                data: {
+                  startStep: time.step,
+                  endStep: deadlineFromSec(time, volleyWindup),
+                  attackKind: 'warden_volley',
+                  dirX: toPlayer.x,
+                  dirY: toPlayer.y,
+                  targetX: targetPos.x,
+                  targetY: targetPos.y,
+                },
+              });
+              if (tr.ok) {
+                batch.data[i] = {
+                  ...eData,
+                  patternIndex: eData.patternIndex + 1,
+                  cooldownUntil: deadlineFromSec(time, rangedCooldownSec + volleyWindup),
+                };
+              }
+            }
+          } else {
+            const moved = Collide2.moveCircle(
+              ePos,
+              { x: toPlayer.x * speed * dt, y: toPlayer.y * speed * dt },
+              eRadius,
+              { boxes: walls },
+            );
+            nextX = moved.position.x;
+            nextY = moved.position.y;
+            moving =
+              Math.abs(nextX - ePos.x) > 0.01 || Math.abs(nextY - ePos.y) > 0.01;
+          }
+        }
+
+        if (nextX !== eTransform.x || nextY !== eTransform.y) {
+          batch.transform[i] = { ...eTransform, x: nextX, y: nextY };
+        }
+        batch.visual[i] = { ...eVisual, facingX, facingY, moving };
         return;
       }
 
