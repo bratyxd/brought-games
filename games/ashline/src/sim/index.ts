@@ -25,8 +25,10 @@ import {
   Game,
   GameFlow,
   STEP,
+  isRunning,
 } from './schema.ts';
 import { AdvanceTime, CaptureInput, HandleFlowAndIntents, InitCampaign } from './systems/flow.ts';
+import { SnapshotPrevTransforms, StepTrainPropulsionAndBoiler } from './systems/train.ts';
 
 export * from '../data/schemas.ts';
 export * from './controls.ts';
@@ -35,6 +37,7 @@ export * from './helpers.ts';
 export * from './inspector.ts';
 export * from './schema.ts';
 export * from './systems/flow.ts';
+export * from './systems/train.ts';
 
 export const SAVE_FINGERPRINT = 'a57f410f56c1240d' as const;
 
@@ -46,6 +49,12 @@ export const update = Game.Schedule(
   Game.Schedule.applyDeferred(),
   Game.Schedule.applyStateTransitions(),
   AdvanceTime,
+  Game.Schedule.when(
+    [isRunning],
+    SnapshotPrevTransforms,
+    StepTrainPropulsionAndBoiler,
+    Game.Schedule.applyDeferred(),
+  ),
   Game.Schedule.applyStateTransitions(),
 );
 
