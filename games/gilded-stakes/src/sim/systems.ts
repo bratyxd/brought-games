@@ -642,9 +642,12 @@ export const ProcessTurnIntent = Game.System(
     const executeRoll = (
       turn: TurnStateData,
       match: MatchStateData,
-      fromPhase: 'ReadyToRoll' | 'DecidePushOrBank',
+      fromPhase: 'ReadyToRoll' | 'ChooseSlot' | 'DecidePushOrBank' | 'BustRescue',
+      coinUsedThisRoll: boolean,
+      coinWasRescue: boolean | null,
     ): void => {
       const side = turn.activeSide;
+      const seat = seatOf(match, side);
       const random = Random.draw(resources.rng);
       const d0 = random.integer(1, 7);
       const d1 = random.integer(1, 7);
@@ -656,6 +659,74 @@ export const ProcessTurnIntent = Game.System(
       events.sfx.emit({ cue: 'diceRoll' });
 
       if (!valid0 && !valid1) {
+        const canOfferRescue =
+          !coinUsedThisRoll && seat.luckyCoins > 0 && fromPhase !== 'BustRescue';
+
+        if (canOfferRescue) {
+          setDiceVisuals(
+            {
+              face: d0,
+              visible: true,
+              valid: false,
+              selected: false,
+              isDoubles: false,
+              ownerSide: side,
+              rollSerial: nextSerial,
+            },
+            {
+              face: d1,
+              visible: true,
+              valid: false,
+              selected: false,
+              isDoubles: false,
+              ownerSide: side,
+              rollSerial: nextSerial,
+            },
+          );
+
+          const moved = nextMachines.turnPhase.transition({
+            from: fromPhase,
+            to: 'BustRescue',
+            data: { d0, d1 },
+          });
+          if (!moved.ok) return;
+
+          resources.turn.set({
+            activeSide: turn.activeSide,
+            turnNumber: turn.turnNumber,
+            claimedFaces: turn.claimedFaces,
+            pendingVault: turn.pendingVault,
+            vaultCount: turn.vaultCount,
+            pendingWard: turn.pendingWard,
+            wardCount: turn.wardCount,
+            pendingRaid: turn.pendingRaid,
+            raidCount: turn.raidCount,
+            coinUsedThisRoll: false,
+            rollSerial: nextSerial,
+            aiNextActionAt: side === 'ai' ? nextAiDeadline(time, tuning) : null,
+            lastSummary: {
+              _tag: 'Rolled',
+              side,
+              d0,
+              d1,
+              isDoubles: false,
+            },
+          });
+
+          events.turnEvent.emit({
+            _tag: 'RollResolved',
+            side,
+            d0,
+            d1,
+            valid0: false,
+            valid1: false,
+            isDoubles: false,
+            busted: true,
+            rescueOffered: true,
+          });
+          return;
+        }
+
         events.turnEvent.emit({
           _tag: 'RollResolved',
           side,
@@ -678,7 +749,7 @@ export const ProcessTurnIntent = Game.System(
             wardCount: turn.wardCount,
             pendingRaid: turn.pendingRaid,
             raidCount: turn.raidCount,
-            coinUsedThisRoll: false,
+            coinUsedThisRoll,
             rollSerial: nextSerial,
             aiNextActionAt: turn.aiNextActionAt,
             lastSummary: turn.lastSummary,
@@ -728,16 +799,23 @@ export const ProcessTurnIntent = Game.System(
         wardCount: turn.wardCount,
         pendingRaid: turn.pendingRaid,
         raidCount: turn.raidCount,
-        coinUsedThisRoll: false,
+        coinUsedThisRoll,
         rollSerial: nextSerial,
         aiNextActionAt: side === 'ai' ? nextAiDeadline(time, tuning) : null,
-        lastSummary: {
-          _tag: 'Rolled',
-          side,
-          d0,
-          d1,
-          isDoubles,
-        },
+        lastSummary:
+          coinWasRescue !== null
+            ? {
+                _tag: 'CoinReroll',
+                side,
+                wasRescue: coinWasRescue,
+              }
+            : {
+                _tag: 'Rolled',
+                side,
+                d0,
+                d1,
+                isDoubles,
+              },
       });
 
       events.turnEvent.emit({
@@ -766,13 +844,52 @@ export const ProcessTurnIntent = Game.System(
 
       if (action._tag === 'Roll') {
         if (phase._tag !== 'ReadyToRoll') continue;
-        executeRoll(turn, match, 'ReadyToRoll');
+        executeRoll(turn, match, 'ReadyToRoll', false, null);
         return;
       }
 
       if (action._tag === 'Push') {
         if (phase._tag !== 'DecidePushOrBank') continue;
-        executeRoll(turn, match, 'DecidePushOrBank');
+        executeRoll(turn, match, 'DecidePushOrBank', false, null);
+        return;
+      }
+
+      if (action._tag === 'UseLuckyCoin') {
+        if (phase._tag !== 'ChooseSlot' && phase._tag !== 'BustRescue') continue;
+        const seat = seatOf(match, turn.activeSide);
+        if (turn.coinUsedThisRoll || seat.luckyCoins <= 0) continue;
+
+        const wasRescue = phase._tag === 'BustRescue';
+        const oppSide = opponentOf(turn.activeSide);
+        const oppSeat = seatOf(match, oppSide);
+        const coinsRemaining = seat.luckyCoins - 1;
+        const updatedSeat = {
+          bankedGold: seat.bankedGold,
+          lockedTier: seat.lockedTier,
+          shield: seat.shield,
+          luckyCoins: coinsRemaining,
+          raidsDealt: seat.raidsDealt,
+          bustCount: seat.bustCount,
+          crownSweeps: seat.crownSweeps,
+        };
+        const updatedMatch = withUpdatedSeats(match, turn.activeSide, updatedSeat, oppSeat);
+        resources.match.set(updatedMatch);
+
+        events.turnEvent.emit({
+          _tag: 'CoinSpent',
+          side: turn.activeSide,
+          wasRescue,
+          coinsRemaining,
+        });
+        events.sfx.emit({ cue: 'coinSpend' });
+
+        executeRoll(turn, updatedMatch, phase._tag, true, wasRescue);
+        return;
+      }
+
+      if (action._tag === 'AcceptBust') {
+        if (phase._tag !== 'BustRescue') continue;
+        executeBust(turn, match, 'BustRescue');
         return;
       }
 
@@ -847,28 +964,32 @@ export const ProcessTurnIntent = Game.System(
             : action.lane === 'ward'
               ? turn.wardCount
               : turn.raidCount;
-        const tokenPos = laneTokenTransform(action.lane, slotIndex, tuning.board);
-        commands.spawn(
-          Game.Command.spawn(
-            [
-              LaneToken,
-              {
-                lane: action.lane,
-                slotIndex,
-                pip,
-                power: calc.gain,
-                ownerSide: turn.activeSide,
-                isDoubles: phase.isDoubles,
-              },
-            ],
-            [Transform2DFrag.Transform2D, tokenPos],
-            [Transform2DFrag.PreviousTransform2D, tokenPos],
-          ),
-        );
+        const nextClaimedFaces = [...turn.claimedFaces, pip];
+        const isCrownSweep = nextClaimedFaces.length >= 6;
+
+        if (!isCrownSweep) {
+          const tokenPos = laneTokenTransform(action.lane, slotIndex, tuning.board);
+          commands.spawn(
+            Game.Command.spawn(
+              [
+                LaneToken,
+                {
+                  lane: action.lane,
+                  slotIndex,
+                  pip,
+                  power: calc.gain,
+                  ownerSide: turn.activeSide,
+                  isDoubles: phase.isDoubles,
+                },
+              ],
+              [Transform2DFrag.Transform2D, tokenPos],
+              [Transform2DFrag.PreviousTransform2D, tokenPos],
+            ),
+          );
+        }
 
         hideDice();
 
-        const nextClaimedFaces = [...turn.claimedFaces, pip];
         const nextPendingVault =
           action.lane === 'vault' ? turn.pendingVault + calc.gain : turn.pendingVault;
         const nextVaultCount =
@@ -926,7 +1047,29 @@ export const ProcessTurnIntent = Game.System(
         };
 
         if (nextClaimedFaces.length >= 6) {
-          executeBank(nextTurn, match, 'ChooseSlot', false);
+          const sweepBonus = tuning.crownSweepBonus;
+          const sweepTurn: TurnStateData = {
+            activeSide: nextTurn.activeSide,
+            turnNumber: nextTurn.turnNumber,
+            claimedFaces: nextTurn.claimedFaces,
+            pendingVault: nextTurn.pendingVault + sweepBonus,
+            vaultCount: nextTurn.vaultCount,
+            pendingWard: nextTurn.pendingWard,
+            wardCount: nextTurn.wardCount,
+            pendingRaid: nextTurn.pendingRaid,
+            raidCount: nextTurn.raidCount,
+            coinUsedThisRoll: nextTurn.coinUsedThisRoll,
+            rollSerial: nextTurn.rollSerial,
+            aiNextActionAt: nextTurn.aiNextActionAt,
+            lastSummary: nextTurn.lastSummary,
+          };
+          events.turnEvent.emit({
+            _tag: 'CrownSweep',
+            side: turn.activeSide,
+            bonusGold: sweepBonus,
+          });
+          events.sfx.emit({ cue: 'crownSweep' });
+          executeBank(sweepTurn, match, 'ChooseSlot', true);
           return;
         }
 
