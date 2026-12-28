@@ -28,10 +28,11 @@ import {
   isRunning,
 } from './schema.ts';
 import { StepBotAI } from './systems/bots.ts';
+import { StepProjectilesAndHits, StepRaiders } from './systems/combat.ts';
 import { HandleRallyOrders, StepPlayerControl } from './systems/crew.ts';
 import { AdvanceTime, CaptureInput, HandleFlowAndIntents, InitCampaign } from './systems/flow.ts';
 import { SnapshotPrevTransforms, StepTrainPropulsionAndBoiler } from './systems/train.ts';
-import { StepCrisesAndCrewSync } from './systems/world.ts';
+import { StepCrisesAndCrewSync, StepSpawners, StepTrackAndHarpoon } from './systems/world.ts';
 
 export * from '../data/schemas.ts';
 export * from './controls.ts';
@@ -40,6 +41,7 @@ export * from './helpers.ts';
 export * from './inspector.ts';
 export * from './schema.ts';
 export * from './systems/bots.ts';
+export * from './systems/combat.ts';
 export * from './systems/crew.ts';
 export * from './systems/flow.ts';
 export * from './systems/train.ts';
@@ -63,6 +65,12 @@ export const update = Game.Schedule(
     StepPlayerControl,
     StepBotAI,
     StepTrainPropulsionAndBoiler,
+    StepSpawners,
+    Game.Schedule.applyDeferred(),
+    StepTrackAndHarpoon,
+    StepRaiders,
+    Game.Schedule.applyDeferred(),
+    StepProjectilesAndHits,
     StepCrisesAndCrewSync,
     Game.Schedule.applyDeferred(),
   ),

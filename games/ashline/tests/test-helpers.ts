@@ -5,7 +5,6 @@ import type { CarIndex, LaneIndex, RaiderKind, TrackEntityKind } from '../src/da
 import {
   CampaignState,
   CrewIdentity,
-  CrewLocalPos,
   CrewState,
   CrewTag,
   CrewVitals,
