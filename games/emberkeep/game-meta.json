@@ -1,0 +1,15 @@
+{
+  "slug": "emberkeep",
+  "title": "Emberkeep",
+  "description": "Top-down medieval pixel-art action-RPG. Explore Hearthglen and the Ashen Woods, claim the Crypt Key, forge blade and armor upgrades, parry undead foes, and slay the Dark Warden.",
+  "tags": [
+    "2d",
+    "rpg",
+    "action-rpg",
+    "medieval",
+    "pixel-art",
+    "webgpu"
+  ],
+  "controls": "WASD/Arrows Move · Space/Click Slash · Shift/Right-Click Shield/Parry · Q Dash · E Interact · F Potion · P Pause · R Restart",
+  "cover": "cover.png"
+}

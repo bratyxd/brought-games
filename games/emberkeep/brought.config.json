@@ -1,0 +1,39 @@
+{
+  "id": "emberkeep",
+  "name": "Emberkeep",
+  "version": "0.1.0",
+  "targetFps": 60,
+  "renderer": {
+    "preference": [
+      "webgpu",
+      "webgl"
+    ],
+    "webgpuRequiredOnDesktop": false,
+    "requireWebGpu": false,
+    "antialias": true,
+    "autoDensity": true,
+    "backgroundColor": "#0b1020",
+    "powerPreference": "high-performance"
+  },
+  "desktop": {
+    "title": "Emberkeep",
+    "appId": "com.brought.emberkeep",
+    "windowMode": "borderless",
+    "width": 1280,
+    "height": 720,
+    "minWidth": 640,
+    "minHeight": 360,
+    "resizable": true,
+    "backgroundColor": "#0b1020",
+    "toggleFullscreenKey": "F11",
+    "crossOriginIsolated": false,
+    "webgpuRequiredOnDesktop": false,
+    "webgpuUnsafe": false,
+    "scheme": "brought",
+    "distWebDir": "dist-web"
+  },
+  "web": {
+    "base": "./",
+    "outDir": "dist-web"
+  }
+}
