@@ -1,7 +1,31 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T04:54:22.410Z",
+  "updatedAt": "2026-12-28T08:54:49.889Z",
   "games": [
+    {
+      "slug": "gilded-stakes",
+      "title": "Gilded Stakes",
+      "description": "Push-your-luck emerald felt dice duel against The Broker. Roll 2d6, slot unclaimed faces into Vault, Ward, or Raid, lock Gold milestones at 15 and 30, and race to 45 Gold.",
+      "tags": [
+        "2d",
+        "strategy",
+        "dice",
+        "turn-based",
+        "push-your-luck",
+        "webgpu"
+      ],
+      "controls": "Click / Space Roll · 1/2 Pick Die · A/S/D Vault/Ward/Raid · B Bank · C Coin · P Pause · R Restart",
+      "playPath": "games/gilded-stakes/",
+      "sourcePath": "games/gilded-stakes",
+      "cover": "games/gilded-stakes/cover.png",
+      "engineVersion": "0.1.0",
+      "rendererPreference": [
+        "webgpu",
+        "webgl"
+      ],
+      "addedAt": "2026-12-28T08:54:49.889Z",
+      "updatedAt": "2026-12-28T08:54:49.889Z"
+    },
     {
       "slug": "brought-demo",
       "title": "Prism Orbit",
