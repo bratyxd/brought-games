@@ -5,6 +5,7 @@ import { initialMatchState, initialTurnState } from './rules.ts';
 import { Game, GameFlow, STEP, TurnPhase } from './schema.ts';
 import { type TuningData, tuningSchema } from './tuning.ts';
 
+export * from './ai.ts';
 export * from './controls.ts';
 export * from './rules.ts';
 export * from './schema.ts';

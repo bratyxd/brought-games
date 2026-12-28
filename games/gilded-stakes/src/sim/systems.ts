@@ -1,5 +1,6 @@
 import { Clock, Command, Condition, Random } from '@typeonce/ritmo';
 import { InputCapture } from '@typeonce/ritmo-browser';
+import { decideBrokerAction } from './ai.ts';
 import { Input, KeyboardInput } from './controls.ts';
 import {
   computeBustChancePercent,
@@ -344,6 +345,76 @@ export const HandleMatchFlow = Game.System(
         return;
       }
     }
+  },
+);
+
+export const StepBrokerAi = Game.System(
+  'Game/StepBrokerAi',
+  {
+    resources: {
+      time: Game.System.readResource(Time),
+      tuning: Game.System.readResource(Tuning),
+      match: Game.System.readResource(MatchState),
+      turn: Game.System.writeResource(TurnState),
+    },
+    machines: {
+      turnPhase: Game.System.machine(TurnPhase),
+    },
+    events: {
+      turnIntent: Game.System.writeEvent(TurnIntent),
+    },
+  },
+  ({ resources, machines, events }) => {
+    const turn = resources.turn.get();
+    if (turn.activeSide !== 'ai') return;
+
+    const time = resources.time.get();
+    const tuning = resources.tuning.get();
+
+    if (turn.aiNextActionAt === null) {
+      resources.turn.set({
+        activeSide: turn.activeSide,
+        turnNumber: turn.turnNumber,
+        claimedFaces: turn.claimedFaces,
+        pendingVault: turn.pendingVault,
+        vaultCount: turn.vaultCount,
+        pendingWard: turn.pendingWard,
+        wardCount: turn.wardCount,
+        pendingRaid: turn.pendingRaid,
+        raidCount: turn.raidCount,
+        coinUsedThisRoll: turn.coinUsedThisRoll,
+        rollSerial: turn.rollSerial,
+        aiNextActionAt: nextAiDeadline(time, tuning),
+        lastSummary: turn.lastSummary,
+      });
+      return;
+    }
+
+    if (!Clock.reached(time, turn.aiNextActionAt)) {
+      return;
+    }
+
+    const match = resources.match.get();
+    const phase = machines.turnPhase.get();
+    const action = decideBrokerAction(turn, match, phase, tuning);
+
+    resources.turn.set({
+      activeSide: turn.activeSide,
+      turnNumber: turn.turnNumber,
+      claimedFaces: turn.claimedFaces,
+      pendingVault: turn.pendingVault,
+      vaultCount: turn.vaultCount,
+      pendingWard: turn.pendingWard,
+      wardCount: turn.wardCount,
+      pendingRaid: turn.pendingRaid,
+      raidCount: turn.raidCount,
+      coinUsedThisRoll: turn.coinUsedThisRoll,
+      rollSerial: turn.rollSerial,
+      aiNextActionAt: null,
+      lastSummary: turn.lastSummary,
+    });
+
+    events.turnIntent.emit({ side: 'ai', action });
   },
 );
 
@@ -1278,6 +1349,7 @@ export const update = Game.Schedule(
   Game.Schedule.applyStateTransitions(),
   Game.Schedule.when(
     [Condition.inState(GameFlow, 'Playing')],
+    StepBrokerAi,
     ProcessTurnIntent,
     SyncDieTransforms,
   ),
