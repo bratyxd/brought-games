@@ -86,6 +86,22 @@ export interface MakeSimulationOptions {
   readonly audio?: AudioService;
 }
 
+export function makeBaseResources(seed = DEFAULT_SEED) {
+  return {
+    Time: Clock.start(STEP),
+    Rng: Random.seed(seed),
+    Tuning: DEFAULT_TUNING,
+    WorldProgress: initialWorldProgress(0),
+    ToastState: initialToastState(),
+    PointerHold: initialPointerHold(),
+    Input: makeIdleControlsSnapshot(),
+  };
+}
+
+export function makeBaseMachines() {
+  return Game.Runtime.machines(Game.Runtime.machine(GameFlow, { _tag: 'Title' }));
+}
+
 export function makeSimulation(options: MakeSimulationOptions = {}) {
   const controlsSource = options.controls ?? makeScriptedControls();
   const audioService = options.audio ?? createNoopAudioService();
@@ -96,18 +112,8 @@ export function makeSimulation(options: MakeSimulationOptions = {}) {
       Game.Runtime.service(ControlsInput, controlsSource),
       Game.Runtime.service(AudioServiceDesc, audioService),
     ),
-    resources: {
-      Time: Clock.start(STEP),
-      Rng: Random.seed(seed),
-      Tuning: DEFAULT_TUNING,
-      WorldProgress: initialWorldProgress(0),
-      ToastState: initialToastState(),
-      PointerHold: initialPointerHold(),
-      Input: makeIdleControlsSnapshot(),
-    },
-    machines: Game.Runtime.machines(
-      Game.Runtime.machine(GameFlow, { _tag: 'Title' }),
-    ),
+    resources: makeBaseResources(seed),
+    machines: makeBaseMachines(),
     saves: Snapshot.migrations(SAVE_FINGERPRINT),
     debug: options.debug,
   });
