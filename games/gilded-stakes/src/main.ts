@@ -1,8 +1,9 @@
 import { Debug, FixedLoop } from '@typeonce/ritmo';
-import { BrowserHostClock, BrowserTickSource } from '@typeonce/ritmo-browser';
-import { defineGameConfig, type BroughtGameConfig } from 'brought';
+import { BrowserHostClock, BrowserTickSource, Keyboard } from '@typeonce/ritmo-browser';
+import { type BroughtGameConfig, defineGameConfig } from 'brought';
 import gameConfigJson from '../brought.config.json';
-import { makeSimulation, setup, STEP, update } from './sim/index.ts';
+import tuningJson from './data/tuning.json';
+import { KEY_BINDINGS, makeSimulation, setup, STEP, update } from './sim/index.ts';
 import { createGameView } from './view/index.ts';
 
 async function bootstrap(): Promise<void> {
@@ -12,7 +13,10 @@ async function bootstrap(): Promise<void> {
   }
 
   const config = defineGameConfig(gameConfigJson as unknown as BroughtGameConfig);
+  const keyboard = Keyboard.actions(window, KEY_BINDINGS);
   const runtime = makeSimulation({
+    tuning: tuningJson,
+    keyboard,
     debug: import.meta.env.DEV
       ? Debug.enable({ hostClock: BrowserHostClock.make(window) })
       : undefined,
@@ -46,6 +50,7 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('beforeunload', () => {
     loop.stop();
+    keyboard.dispose();
     view.dispose();
   });
 }

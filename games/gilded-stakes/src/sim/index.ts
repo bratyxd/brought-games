@@ -1,27 +1,54 @@
-import { Clock, type Debug, Snapshot } from '@typeonce/ritmo';
-import { Game, STEP } from './schema.ts';
+import { Clock, type Debug, Random, Snapshot } from '@typeonce/ritmo';
+import { type InputCapture, Keyboard } from '@typeonce/ritmo-browser';
+import { KEY_BINDINGS, type KeyBindings, KeyboardInput } from './controls.ts';
+import { Game, GameFlow, STEP, TurnPhase } from './schema.ts';
+import { initialMatchState, initialTurnState } from './systems.ts';
+import { type TuningData, tuningSchema } from './tuning.ts';
 
+export * from './controls.ts';
 export * from './schema.ts';
 export * from './systems.ts';
+export * from './tuning.ts';
 
-export const SAVE_FINGERPRINT = 'ea7bf54e9c8dc61f' as const;
+export const SAVE_FINGERPRINT = '4691bb9ef4633070' as const;
+
+export function createInitialResources(tuningInput: TuningData, seed?: number) {
+  const tuning = tuningSchema.parse(tuningInput);
+  return {
+    Time: Clock.start(STEP),
+    Rng: Random.seed(seed ?? tuning.defaultSeed),
+    Tuning: tuning,
+    MatchState: initialMatchState(tuning, 1),
+    TurnState: initialTurnState('player', 1),
+    Input: Keyboard.idle(KEY_BINDINGS),
+  };
+}
+
+export function createInitialMachines() {
+  return Game.Runtime.machines(
+    Game.Runtime.machine(GameFlow, { _tag: 'Title' }),
+    Game.Runtime.machine(TurnPhase, { _tag: 'ReadyToRoll' }),
+  );
+}
 
 export interface MakeSimulationOptions {
+  readonly tuning: TuningData;
+  readonly seed?: number;
+  readonly keyboard?: InputCapture.SourceOf<Keyboard.Actions<KeyBindings>>;
   readonly debug?: Debug.Enabled;
 }
 
-export function makeSimulation(options: MakeSimulationOptions = {}) {
+export function makeSimulation(options: MakeSimulationOptions) {
+  const keyboard = options.keyboard ?? Keyboard.scripted(KEY_BINDINGS, []);
   const made = Game.Runtime.make({
-    services: Game.Runtime.services(),
-    resources: {
-      Time: Clock.start(STEP),
-      TickCount: 0,
-    },
+    services: Game.Runtime.services(Game.Runtime.service(KeyboardInput, keyboard)),
+    resources: createInitialResources(options.tuning, options.seed),
+    machines: createInitialMachines(),
     saves: Snapshot.migrations(SAVE_FINGERPRINT),
     debug: options.debug,
   });
   if (!made.ok) {
-    throw new Error('Failed to create Brought ECS runtime');
+    throw new Error('Failed to create Gilded Stakes ECS runtime');
   }
   return made.value;
 }
