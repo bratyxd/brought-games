@@ -28,7 +28,9 @@ import {
   isRunning,
 } from './schema.ts';
 import { AdvanceTime, CaptureInput, HandleFlowAndIntents, InitCampaign } from './systems/flow.ts';
+import { HandleRallyOrders, StepPlayerControl } from './systems/crew.ts';
 import { SnapshotPrevTransforms, StepTrainPropulsionAndBoiler } from './systems/train.ts';
+import { StepCrisesAndCrewSync } from './systems/world.ts';
 
 export * from '../data/schemas.ts';
 export * from './controls.ts';
@@ -36,10 +38,12 @@ export * from './data.ts';
 export * from './helpers.ts';
 export * from './inspector.ts';
 export * from './schema.ts';
+export * from './systems/crew.ts';
 export * from './systems/flow.ts';
 export * from './systems/train.ts';
+export * from './systems/world.ts';
 
-export const SAVE_FINGERPRINT = 'a57f410f56c1240d' as const;
+export const SAVE_FINGERPRINT = 'bb4a1edb3fb2f022' as const;
 
 export const setup = Game.Schedule(InitCampaign, Game.Schedule.applyDeferred());
 
@@ -52,7 +56,10 @@ export const update = Game.Schedule(
   Game.Schedule.when(
     [isRunning],
     SnapshotPrevTransforms,
+    HandleRallyOrders,
+    StepPlayerControl,
     StepTrainPropulsionAndBoiler,
+    StepCrisesAndCrewSync,
     Game.Schedule.applyDeferred(),
   ),
   Game.Schedule.applyStateTransitions(),

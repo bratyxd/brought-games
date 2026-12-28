@@ -127,6 +127,7 @@ export const trainStateSchema = z.object({
   maxSteam: z.number().positive(),
   boilerHeat: z.number().min(0).max(100),
   laneSwitchReadyAt: deadlineSchema(STEP).nullable(),
+  throttleReadyAt: deadlineSchema(STEP).nullable(),
   overheatFireAt: deadlineSchema(STEP).nullable(),
   meltdownAt: deadlineSchema(STEP).nullable(),
   turretAimAngle: z.number(),

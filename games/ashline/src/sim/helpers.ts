@@ -213,6 +213,7 @@ export function createInitialTrainState(
     maxSteam,
     boilerHeat: tuning.boiler.startHeat,
     laneSwitchReadyAt: null,
+    throttleReadyAt: null,
     overheatFireAt: null,
     meltdownAt: null,
     turretAimAngle: -Math.PI * 0.5,
