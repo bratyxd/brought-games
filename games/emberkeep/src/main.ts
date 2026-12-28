@@ -1,8 +1,22 @@
-import { Debug, FixedLoop } from '@typeonce/ritmo';
-import { BrowserHostClock, BrowserTickSource } from '@typeonce/ritmo-browser';
+import {
+  BrowserHostClock,
+  BrowserTickSource,
+  Debug,
+  FixedLoop,
+  Gamepad,
+  Keyboard,
+} from 'brought/core';
 import { defineGameConfig, type BroughtGameConfig } from 'brought';
-import gameConfigJson from '../brought.config.json';
-import { makeSimulation, setup, STEP, update } from './sim/index.ts';
+import gameConfigJson from '../brought.config.json' with { type: 'json' };
+import {
+  keyBindings,
+  makeControls,
+  makeSimulation,
+  padBindings,
+  setup,
+  STEP,
+  update,
+} from './sim/index.ts';
 import { createGameView } from './view/index.ts';
 
 async function bootstrap(): Promise<void> {
@@ -12,7 +26,13 @@ async function bootstrap(): Promise<void> {
   }
 
   const config = defineGameConfig(gameConfigJson as unknown as BroughtGameConfig);
+  const controls = makeControls({
+    keyboard: Keyboard.actions(window, keyBindings),
+    gamepad: Gamepad.actions(window, padBindings),
+  });
+
   const runtime = makeSimulation({
+    controls,
     debug: import.meta.env.DEV
       ? Debug.enable({ hostClock: BrowserHostClock.make(window) })
       : undefined,
@@ -24,7 +44,7 @@ async function bootstrap(): Promise<void> {
   }
 
   const view = await createGameView(container, config);
-  view.sync(runtime);
+  view.sync(runtime, 0);
 
   const started = FixedLoop.start({
     source: BrowserTickSource.make(window),
@@ -32,8 +52,8 @@ async function bootstrap(): Promise<void> {
     maxFrameSeconds: 0.25,
     maxStepsPerFrame: 5,
     update: () => runtime.tick(update),
-    render: () => {
-      view.sync(runtime);
+    render: (frame) => {
+      view.sync(runtime, frame.alpha);
     },
     onFailure: (failure) => {
       console.error('Simulation tick failed:', failure);
@@ -46,6 +66,7 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('beforeunload', () => {
     loop.stop();
+    controls.dispose();
     view.dispose();
   });
 }

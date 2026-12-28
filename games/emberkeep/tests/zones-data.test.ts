@@ -1,7 +1,7 @@
 import { Box2 } from 'brought/core';
 import { describe, expect, it } from 'vitest';
-import tuningJson from '../src/data/tuning.json';
-import zonesJson from '../src/data/zones.json';
+import tuningJson from '../src/data/tuning.json' with { type: 'json' };
+import zonesJson from '../src/data/zones.json' with { type: 'json' };
 import { tuningSchema, zonesSchema } from '../src/data/schemas.ts';
 import {
   ALL_ZONE_IDS,

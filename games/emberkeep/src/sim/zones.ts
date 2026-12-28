@@ -1,6 +1,6 @@
 import type { Box2 } from 'brought/core';
-import tuningJson from '../data/tuning.json';
-import zonesJson from '../data/zones.json';
+import tuningJson from '../data/tuning.json' with { type: 'json' };
+import zonesJson from '../data/zones.json' with { type: 'json' };
 import {
   tuningSchema,
   zonesSchema,
