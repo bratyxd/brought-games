@@ -23,6 +23,8 @@ import {
   update,
   type ViewStateSnapshot,
 } from '../sim/index.ts';
+import { createAudioController } from './audio.ts';
+import { createFxController } from './fx.ts';
 import { createHudView } from './hud.ts';
 import { createProceduralTextures, installParlourFonts } from './palette.ts';
 import {
@@ -65,11 +67,13 @@ export async function createGameView(
 
   installParlourFonts();
   const textures = createProceduralTextures(renderer.app.renderer);
+  const audio = createAudioController(tuning);
 
-  let muted = false;
   let reducedMotion = false;
 
-  const sendFlow = (payload: Parameters<typeof Events.send<typeof Game.schema, typeof FlowIntent>>[2]) => {
+  const sendFlow = (
+    payload: Parameters<typeof Events.send<typeof Game.schema, typeof FlowIntent>>[2],
+  ) => {
     Events.send(runtime, FlowIntent, payload);
   };
 
@@ -118,10 +122,11 @@ export async function createGameView(
     onTogglePause: () => sendFlow({ _tag: 'TogglePause' }),
     onRestartGame: () => sendFlow({ _tag: 'RestartGame' }),
     onToggleMute: () => {
-      muted = !muted;
+      audio.toggleMute();
     },
     onToggleReducedMotion: () => {
       reducedMotion = !reducedMotion;
+      fx.setReducedMotion(reducedMotion);
     },
     onQuitDesktop: () => {
       const bridge = getDesktopBridge();
@@ -131,6 +136,8 @@ export async function createGameView(
     },
   });
   renderer.hudLayer.addChild(hud.root);
+
+  const fx = createFxController(tuning, textures, tabletop, hud);
 
   const diceRegistry = PixiNodeRegistry.make(tabletop.diceLayer);
   const laneTokenRegistry = PixiNodeRegistry.make(tabletop.laneTokenLayer);
@@ -146,9 +153,15 @@ export async function createGameView(
         onSelectDie: (slot: DieSlot) => {
           sendPlayerTurn({ _tag: 'SelectDie', dieIndex: slot });
         },
+        onDieVisualApplied: (_slot, node) => {
+          fx.onDieRolled(node);
+        },
       }),
       Game.Runtime.service(LaneTokenRenderContextService, {
         textures,
+        onTokenCreated: (node) => {
+          fx.onTokenSpawned(node);
+        },
       }),
     ),
     resources: createInitialResources(tuning),
@@ -160,6 +173,8 @@ export async function createGameView(
   });
 
   if (!made.ok) {
+    audio.dispose();
+    fx.dispose();
     keyboard.dispose();
     textures.dispose();
     renderer.dispose();
@@ -205,23 +220,35 @@ export async function createGameView(
     tickSimulation() {
       return runtime.tick(update);
     },
-    render(_dtSeconds: number): void {
+    render(dtSeconds: number): void {
       const synced = runtime.tick(renderSchedule);
       if (!synced.ok) {
         console.error('RenderSync failed:', synced.error);
       }
 
       for (const { value } of uiToggleEvents.take()) {
-        if (value._tag === 'ToggleMute') muted = !muted;
-        else if (value._tag === 'ToggleReducedMotion') reducedMotion = !reducedMotion;
+        if (value._tag === 'ToggleMute') {
+          audio.toggleMute();
+        } else if (value._tag === 'ToggleReducedMotion') {
+          reducedMotion = !reducedMotion;
+          fx.setReducedMotion(reducedMotion);
+        }
       }
-      // Drain TurnEvent and SfxEvent (wired to FxController + Web Audio in Feature 6)
-      turnEvents.take();
-      sfxEvents.take();
+
+      for (const { value } of turnEvents.take()) {
+        fx.handleTurnEvent(value);
+      }
+
+      for (const { value } of sfxEvents.take()) {
+        audio.play(value);
+      }
+
+      audio.step(dtSeconds);
+      fx.step(dtSeconds);
 
       const state = Inspector.run(runtime, InspectViewState);
       tabletop.update(state);
-      hud.update(state, muted, reducedMotion);
+      hud.update(state, audio.isMuted(), reducedMotion);
       renderer.renderFrame();
     },
     dispose(): void {
@@ -230,6 +257,8 @@ export async function createGameView(
       turnEvents.close();
       sfxEvents.close();
       uiToggleEvents.close();
+      audio.dispose();
+      fx.dispose();
       keyboard.dispose();
       diceRegistry.clear();
       laneTokenRegistry.clear();
