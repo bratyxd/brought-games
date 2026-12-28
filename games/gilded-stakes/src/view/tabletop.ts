@@ -166,11 +166,11 @@ export function createTabletopView(
 
   // Recessed dice tray
   feltBackdrop
-    .roundRect(-130, board.dieTrayY - 46, 260, 92, 16)
+    .roundRect(-130, board.dieTrayY - 47, 260, 102, 16)
     .fill(PALETTE.feltRecess)
     .stroke({ width: 2, color: PALETTE.brassDark });
   feltBackdrop
-    .roundRect(-124, board.dieTrayY - 40, 248, 80, 12)
+    .roundRect(-124, board.dieTrayY - 41, 248, 90, 12)
     .stroke({ width: 1, color: PALETTE.brass, alpha: 0.35 });
 
   boardGroup.addChild(feltBackdrop);
@@ -600,7 +600,7 @@ export function createTabletopView(
 
   const primaryBtn = makeActionButton(
     -118,
-    158,
+    154,
     220,
     42,
     'ROLL DICE [Space]',
@@ -608,14 +608,14 @@ export function createTabletopView(
   );
   const secondaryBtn = makeActionButton(
     118,
-    158,
+    154,
     220,
     42,
     'BANK TURN [B]',
     callbacks.onSecondaryAction,
   );
 
-  // 7. Single-line Last Action Footer (y = +198)
+  // 7. Single-line Last Action Footer (y = +190)
   const footerText = new PIXI.Text({
     text: formatSummaryLine(null),
     style: {
@@ -626,7 +626,7 @@ export function createTabletopView(
     },
   });
   footerText.anchor.set(0.5);
-  footerText.position.set(0, 196);
+  footerText.position.set(0, 190);
   boardGroup.addChild(footerText);
 
   // 8. Dedicated FX Layer on top of board
@@ -788,9 +788,10 @@ export function createTabletopView(
                 : 'Shield at cap (12/12)';
             card.previewText.style.fill = p.effectiveDelta > 0 ? PALETTE.wardTeal : PALETTE.textMuted;
           } else {
+            const hitWord = p.effectiveDelta === 1 ? 'hit' : 'hits';
             card.previewText.text =
               p.effectiveDelta > 0
-                ? `Slot: +${p.gain} Raid (${p.effectiveDelta} hits)`
+                ? `Slot: +${p.gain} Raid (${p.effectiveDelta} ${hitWord})`
                 : `Slot: +${p.gain} Raid (0 exposed)`;
             card.previewText.style.fill =
               p.effectiveDelta > 0 ? PALETTE.aiCrimsonBright : PALETTE.textMuted;

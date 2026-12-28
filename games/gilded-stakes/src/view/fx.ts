@@ -189,7 +189,7 @@ export function createFxController(
       switch (event._tag) {
         case 'RollResolved':
           if (event.isDoubles && !event.busted) {
-            spawnCallout('DOUBLES +2!', 0, board.dieTrayY - 56, PALETTE.brassBright);
+            spawnCallout('DOUBLES +2!', 0, board.dieTrayY - 46, PALETTE.brassBright);
             spawnBurst(0, board.dieTrayY, 8, PALETTE.brassBright);
           }
           break;
@@ -214,7 +214,7 @@ export function createFxController(
           spawnCallout(
             event.wasRescue ? 'BUST RESCUED!' : 'LUCKY REROLL!',
             0,
-            board.dieTrayY - 56,
+            board.dieTrayY - 46,
             PALETTE.brassBright,
           );
           break;
@@ -365,7 +365,8 @@ export function createFxController(
         c.age += dtSeconds;
         const p = Math.min(1, c.age / c.duration);
         const easeOut = 1 - (1 - p) * (1 - p);
-        c.text.y = reducedMotion ? c.startY : c.startY - easeOut * juice.calloutDriftPixels;
+        const drift = Math.min(juice.calloutDriftPixels, 18);
+        c.text.y = reducedMotion ? c.startY : c.startY - easeOut * drift;
         c.text.alpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
         if (p >= 1) {
           calloutLayer.removeChild(c.text);

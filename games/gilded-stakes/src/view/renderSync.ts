@@ -66,13 +66,14 @@ export const SyncRolledDice = RenderSync.system(Game, {
     container.label = `die-${renderable.slot}`;
 
     const aura = new PIXI.Graphics();
-    aura.roundRect(-41, -41, 82, 82, 16).fill({ color: PALETTE.brassBright, alpha: 0.25 });
+    aura.roundRect(-41, -45, 82, 82, 16).fill({ color: PALETTE.brassBright, alpha: 0.25 });
     aura.visible = false;
 
     const border = new PIXI.Graphics();
 
     const sprite = new PIXI.Sprite(services.ctx.textures.dieActive[1]);
     sprite.anchor.set(0.5);
+    sprite.position.set(0, -4);
 
     const keyTag = new PIXI.BitmapText({
       text: renderable.slot === 0 ? '[1]' : '[2]',
@@ -83,7 +84,7 @@ export const SyncRolledDice = RenderSync.system(Game, {
       },
     });
     keyTag.anchor.set(0.5);
-    keyTag.position.set(0, 44);
+    keyTag.position.set(0, 40);
 
     const surgeBadge = new PIXI.BitmapText({
       text: '+2',
@@ -94,11 +95,11 @@ export const SyncRolledDice = RenderSync.system(Game, {
       },
     });
     surgeBadge.anchor.set(0.5);
-    surgeBadge.position.set(28, -32);
+    surgeBadge.position.set(28, -36);
     surgeBadge.visible = false;
 
     container.addChild(aura, border, sprite, keyTag, surgeBadge);
-    container.hitArea = new PIXI.Rectangle(-38, -38, 76, 76);
+    container.hitArea = new PIXI.Rectangle(-38, -42, 76, 86);
 
     const slot = renderable.slot;
     container.on('pointertap', () => {
@@ -143,11 +144,11 @@ export const SyncRolledDice = RenderSync.system(Game, {
     parts.border.clear();
     if (visual.selected && visual.valid) {
       const ringColor = visual.ownerSide === 'player' ? PALETTE.brassBright : PALETTE.aiCrimsonBright;
-      parts.border.roundRect(-38, -38, 76, 76, 15).stroke({ width: 3.5, color: ringColor });
+      parts.border.roundRect(-38, -42, 76, 76, 15).stroke({ width: 3.5, color: ringColor });
     } else if (!visual.valid) {
-      parts.border.roundRect(-36, -36, 72, 72, 14).stroke({ width: 2, color: PALETTE.raidCrimson, alpha: 0.7 });
+      parts.border.roundRect(-36, -40, 72, 72, 14).stroke({ width: 2, color: PALETTE.raidCrimson, alpha: 0.7 });
     } else {
-      parts.border.roundRect(-36, -36, 72, 72, 14).stroke({ width: 1.5, color: PALETTE.brassDark, alpha: 0.7 });
+      parts.border.roundRect(-36, -40, 72, 72, 14).stroke({ width: 1.5, color: PALETTE.brassDark, alpha: 0.7 });
     }
 
     parts.keyTag.visible = visual.ownerSide === 'player';
@@ -182,7 +183,7 @@ export const SyncLaneTokens = RenderSync.system(Game, {
 
     const frame = new PIXI.Graphics();
     frame
-      .roundRect(-13, -13, 26, 26, 6)
+      .roundRect(-12, -20, 24, 24, 5)
       .fill(PALETTE.feltRecess)
       .stroke({ width: renderable.isDoubles ? 2 : 1.4, color: renderable.isDoubles ? PALETTE.brassBright : accent });
 
@@ -190,7 +191,8 @@ export const SyncLaneTokens = RenderSync.system(Game, {
       services.ctx.textures.miniDie[renderable.pip] ?? services.ctx.textures.miniDie[1]!,
     );
     pipSprite.anchor.set(0.5);
-    pipSprite.scale.set(0.84);
+    pipSprite.scale.set(0.78);
+    pipSprite.position.set(0, -8);
 
     const powerTag = new PIXI.BitmapText({
       text: `+${renderable.power}`,
@@ -201,7 +203,7 @@ export const SyncLaneTokens = RenderSync.system(Game, {
       },
     });
     powerTag.anchor.set(0.5);
-    powerTag.position.set(0, 19);
+    powerTag.position.set(0, 10);
 
     container.addChild(frame, pipSprite, powerTag);
     services.ctx.onTokenCreated?.(container);

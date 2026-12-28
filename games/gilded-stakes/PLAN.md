@@ -567,3 +567,13 @@ Run before **every** commit:
    - `pnpm run validate`
    - Quick subpath preview sanity check (`pnpm run preview` -> `http://127.0.0.1:4173/brought-games/` -> click Play -> `http://127.0.0.1:4173/brought-games/games/gilded-stakes/` -> zero 404s/errors, live canvas renders).
    - Stage specific paths (`git add games/gilded-stakes site/games/gilded-stakes site/games.json`), commit `games(gilded-stakes): publish Gilded Stakes`, push `origin main`, watch GitHub Pages workflow (`gh run watch`), and confirm HTTP 200 at `https://bratyxd.github.io/brought-games/games/gilded-stakes/`.
+
+---
+
+## Deviations
+
+- **Inline SVG favicon (`index.html`)**: Added a zero-dependency inline SVG `data:image/svg+xml` die favicon to `index.html` so Chromium never logs `/favicon.ico` 404 console errors when serving `dist-web/`.
+- **Crown Sweep deferred token guard (`src/sim/systems.ts`)**: When claiming the 6th unique face triggers an immediate Crown Sweep auto-bank, `ProcessTurnIntent` skips queueing a deferred `LaneToken` spawn for the 6th die so the simultaneous `clearLaneTokens()` despawn leaves zero stray lane tokens on the board.
+- **Readonly schema arrays (`src/sim/tuning.ts`, `src/sim/schema.ts`)**: Marked `milestones` and `claimedFaces` `.readonly()` in Zod 4 schemas to match Ritmo's `ReadonlyValue<T>` read cells cleanly under strict TypeScript 7.1; pinned `SAVE_FINGERPRINT = '4691bb9ef4633070'`.
+- **Frame-stepped procedural audio queue (`src/view/audio.ts`)**: Scheduled staggered multi-note synth tones through `audio.step(dtSeconds)` instead of `setTimeout` so notes cancel cleanly on mute or `dispose()`.
+- **Playwright Chromium launch channel (Tier 2 sanity)**: Local Playwright `chromium_headless_shell-1260` binary was not pre-downloaded on this machine, so the quick Tier 2 browser sanity check launched system Google Chrome (`channel: 'chrome'`) with `BROUGHT_WEBGPU_CHROMIUM_ARGS`, confirming live hardware `'webgpu'` backend with 0 errors.
