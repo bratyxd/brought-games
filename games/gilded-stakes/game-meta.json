@@ -1,0 +1,15 @@
+{
+  "slug": "gilded-stakes",
+  "title": "Gilded Stakes",
+  "description": "Push-your-luck emerald felt dice duel against The Broker. Roll 2d6, slot unclaimed faces into Vault, Ward, or Raid, lock Gold milestones at 15 and 30, and race to 45 Gold.",
+  "tags": [
+    "2d",
+    "strategy",
+    "dice",
+    "turn-based",
+    "push-your-luck",
+    "webgpu"
+  ],
+  "controls": "Click / Space Roll · 1/2 Pick Die · A/S/D Vault/Ward/Raid · B Bank · C Coin · P Pause · R Restart",
+  "cover": "cover.png"
+}
