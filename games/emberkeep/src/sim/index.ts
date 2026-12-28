@@ -23,6 +23,7 @@ import {
   initialWorldProgress,
 } from './schema.ts';
 import { ResolveCombatHits } from './systems/combat.ts';
+import { StepEnemyAI, StepProjectiles } from './systems/enemies.ts';
 import {
   AdvanceTime,
   CaptureInput,
@@ -44,6 +45,7 @@ export * from './helpers.ts';
 export * from './inspector.ts';
 export * from './schema.ts';
 export * from './systems/combat.ts';
+export * from './systems/enemies.ts';
 export * from './systems/flow.ts';
 export * from './systems/player.ts';
 export * from './zones.ts';
@@ -67,6 +69,9 @@ export const update = Game.Schedule(
     SnapshotPrevTransforms,
     StepPlayerInputAndMovement,
     StepPlayerInteract,
+    StepEnemyAI,
+    Game.Schedule.applyDeferred(),
+    StepProjectiles,
     ResolveCombatHits,
     ApplyZoneTransition,
     Game.Schedule.applyDeferred(),
