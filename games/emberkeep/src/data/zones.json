@@ -1,0 +1,240 @@
+{
+  "zones": [
+    {
+      "id": "village",
+      "theme": "village",
+      "grid": [
+        "##############GG##############",
+        "#TTTT.........,,.........TTTT#",
+        "#TT...........,,...........TT#",
+        "#...######....,,....######...#",
+        "#...######....,,....######...#",
+        "#...#....#....,,....######...#",
+        "#...#....#....,,.............#",
+        "#............,,,,............#",
+        "#.....,,,,..,,,,,,...........#",
+        "#.....,....,,,,,,,,,,,,,,,,,,.",
+        "#.....,....,,,,,,,,,,,,,,,,,,.",
+        "#.....,....,,,,,,,,..........#",
+        "#.....,.....,,,,.............#",
+        "#.....,.......,,....WWWWW....#",
+        "#.....,,,,....,,...WWWWWWW...#",
+        "#.........,...,,...WWWWWWW...#",
+        "#...TT........,,....WWWWW....#",
+        "#..TTTT.......,,.........TT..#",
+        "#TTTTTT................TTTTTT#",
+        "##############################"
+      ],
+      "playerSpawn": { "x": 232, "y": 184 },
+      "entries": {
+        "default": { "x": 232, "y": 184 },
+        "fromEast": { "x": 444, "y": 160 },
+        "fromNorth": { "x": 240, "y": 40 }
+      },
+      "portals": [
+        {
+          "id": "village_to_woods",
+          "rect": { "minX": 468, "minY": 144, "maxX": 480, "maxY": 176 },
+          "targetZone": "woods",
+          "targetEntry": "fromWest"
+        },
+        {
+          "id": "village_to_crypt",
+          "rect": { "minX": 224, "minY": 0, "maxX": 256, "maxY": 14 },
+          "targetZone": "crypt",
+          "targetEntry": "fromSouth",
+          "requiresCryptGate": true
+        }
+      ],
+      "interactables": [
+        { "id": "village_shrine", "kind": "shrine", "x": 232, "y": 152 },
+        { "id": "village_forge", "kind": "forge", "x": 104, "y": 136 },
+        { "id": "village_crypt_gate", "kind": "crypt_gate", "x": 240, "y": 24 }
+      ],
+      "chests": [
+        { "id": "village_starter_chest", "x": 152, "y": 248, "gold": 15, "potions": 1 }
+      ],
+      "enemySpawns": [],
+      "braziers": [
+        { "x": 216, "y": 24 },
+        { "x": 264, "y": 24 },
+        { "x": 200, "y": 152 },
+        { "x": 264, "y": 152 },
+        { "x": 88, "y": 136 }
+      ]
+    },
+    {
+      "id": "woods",
+      "theme": "woods",
+      "grid": [
+        "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+        "TT....TT............########TT",
+        "T............TT.....#......#TT",
+        "T..TT...............#......#TT",
+        "T.......,,..........#..,,,,#TT",
+        "T....TT.,,...TT.....#..,...#TT",
+        "T.......,,..........#..,...#TT",
+        "T.......,,.....TT...##,,,###TT",
+        "T.......,,.............,,....T",
+        ".,,,,,,,,,,,,,,,,,,,,,,,,....T",
+        ".,,,,,,,,,,,,,,,,,,,,,,,,....T",
+        "T...........,,.......TT......T",
+        "T..TT.......,,...............T",
+        "T...........,,....TT.........T",
+        "T.....TT....,,,,,,...........T",
+        "T................,,,,,,......T",
+        "T..TT.................TT.....T",
+        "TT.......TT......TT.........TT",
+        "TTTT......................TTTT",
+        "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
+      ],
+      "playerSpawn": { "x": 36, "y": 160 },
+      "entries": {
+        "default": { "x": 36, "y": 160 },
+        "fromWest": { "x": 36, "y": 160 }
+      },
+      "portals": [
+        {
+          "id": "woods_to_village",
+          "rect": { "minX": 0, "minY": 144, "maxX": 12, "maxY": 176 },
+          "targetZone": "village",
+          "targetEntry": "fromEast"
+        }
+      ],
+      "interactables": [],
+      "chests": [
+        { "id": "woods_mid_chest", "x": 136, "y": 72, "gold": 25, "potions": 0 },
+        { "id": "woods_south_chest", "x": 344, "y": 248, "gold": 20, "potions": 0 },
+        { "id": "woods_key_chest", "x": 408, "y": 72, "gold": 15, "potions": 0, "grantsCryptKey": true }
+      ],
+      "enemySpawns": [
+        { "spawnId": "woods_goblin_1", "kind": "goblin", "x": 168, "y": 168 },
+        { "spawnId": "woods_goblin_2", "kind": "goblin", "x": 296, "y": 232 },
+        { "spawnId": "woods_goblin_3", "kind": "goblin", "x": 376, "y": 136 },
+        { "spawnId": "woods_archer_1", "kind": "archer", "x": 248, "y": 88 },
+        { "spawnId": "woods_archer_2", "kind": "archer", "x": 424, "y": 168 }
+      ],
+      "braziers": [
+        { "x": 360, "y": 136 },
+        { "x": 408, "y": 136 }
+      ]
+    },
+    {
+      "id": "crypt",
+      "theme": "crypt",
+      "grid": [
+        "##############,,##############",
+        "####..........,,..........####",
+        "##............,,............##",
+        "##....T.......,,.......T....##",
+        "##............,,............##",
+        "##............,,............##",
+        "######.....,,,,,,,,.....######",
+        "##.........,......,.........##",
+        "##.........,......,.........##",
+        "##..,,,,,,,,..TT..,,,,,,,,..##",
+        "##..,,,,,,,,..TT..,,,,,,,,..##",
+        "##.........,......,.........##",
+        "##.........,......,.........##",
+        "######.....,,,,,,,,.....######",
+        "##............,,............##",
+        "##....T.......,,.......T....##",
+        "##............,,............##",
+        "####..........,,..........####",
+        "######........,,........######",
+        "##############,,##############"
+      ],
+      "playerSpawn": { "x": 240, "y": 280 },
+      "entries": {
+        "default": { "x": 240, "y": 280 },
+        "fromSouth": { "x": 240, "y": 280 },
+        "fromNorth": { "x": 240, "y": 40 }
+      },
+      "portals": [
+        {
+          "id": "crypt_to_village",
+          "rect": { "minX": 224, "minY": 306, "maxX": 256, "maxY": 320 },
+          "targetZone": "village",
+          "targetEntry": "fromNorth"
+        },
+        {
+          "id": "crypt_to_sanctum",
+          "rect": { "minX": 224, "minY": 0, "maxX": 256, "maxY": 14 },
+          "targetZone": "sanctum",
+          "targetEntry": "fromSouth"
+        }
+      ],
+      "interactables": [],
+      "chests": [
+        { "id": "crypt_west_chest", "x": 56, "y": 152, "gold": 35, "potions": 0 },
+        { "id": "crypt_east_chest", "x": 424, "y": 152, "gold": 40, "potions": 1 }
+      ],
+      "enemySpawns": [
+        { "spawnId": "crypt_skeleton_1", "kind": "skeleton", "x": 184, "y": 232 },
+        { "spawnId": "crypt_skeleton_2", "kind": "skeleton", "x": 296, "y": 232 },
+        { "spawnId": "crypt_skeleton_3", "kind": "skeleton", "x": 104, "y": 152 },
+        { "spawnId": "crypt_archer_1", "kind": "archer", "x": 376, "y": 152 },
+        { "spawnId": "crypt_archer_2", "kind": "archer", "x": 152, "y": 72 },
+        { "spawnId": "crypt_sentinel_1", "kind": "sentinel", "x": 240, "y": 72 }
+      ],
+      "braziers": [
+        { "x": 216, "y": 24 },
+        { "x": 264, "y": 24 },
+        { "x": 200, "y": 160 },
+        { "x": 280, "y": 160 },
+        { "x": 216, "y": 280 },
+        { "x": 264, "y": 280 }
+      ]
+    },
+    {
+      "id": "sanctum",
+      "theme": "sanctum",
+      "grid": [
+        "##############################",
+        "###WWWWWWWWWWWWWWWWWWWWWWWW###",
+        "##W........................W##",
+        "##W......,,,,,,,,,,,,......W##",
+        "##W.....,............,.....W##",
+        "##W.....,............,.....W##",
+        "##W.....,.TT......TT.,.....W##",
+        "##W.....,.TT......TT.,.....W##",
+        "##W.....,............,.....W##",
+        "##W.....,....,,,,....,.....W##",
+        "##W.....,....,,,,....,.....W##",
+        "##W.....,............,.....W##",
+        "##W.....,............,.....W##",
+        "##W.....,.TT......TT.,.....W##",
+        "##W.....,.TT......TT.,.....W##",
+        "##W.....,............,.....W##",
+        "##W......,,,,,..,,,,,......W##",
+        "##W...........,,...........W##",
+        "###WWWWWWWWWWW,,WWWWWWWWWWW###",
+        "##############PP##############"
+      ],
+      "playerSpawn": { "x": 240, "y": 264 },
+      "entries": {
+        "default": { "x": 240, "y": 264 },
+        "fromSouth": { "x": 240, "y": 264 }
+      },
+      "portals": [
+        {
+          "id": "sanctum_to_crypt",
+          "rect": { "minX": 224, "minY": 306, "maxX": 256, "maxY": 320 },
+          "targetZone": "crypt",
+          "targetEntry": "fromNorth"
+        }
+      ],
+      "interactables": [],
+      "chests": [],
+      "enemySpawns": [
+        { "spawnId": "sanctum_warden", "kind": "warden", "x": 240, "y": 120 }
+      ],
+      "braziers": [
+        { "x": 120, "y": 88 },
+        { "x": 360, "y": 88 },
+        { "x": 120, "y": 232 },
+        { "x": 360, "y": 232 }
+      ]
+    }
+  ]
+}

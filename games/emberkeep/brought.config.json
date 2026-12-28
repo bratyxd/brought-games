@@ -10,9 +10,9 @@
     ],
     "webgpuRequiredOnDesktop": false,
     "requireWebGpu": false,
-    "antialias": true,
+    "antialias": false,
     "autoDensity": true,
-    "backgroundColor": "#0b1020",
+    "backgroundColor": "#181425",
     "powerPreference": "high-performance"
   },
   "desktop": {
@@ -24,7 +24,7 @@
     "minWidth": 640,
     "minHeight": 360,
     "resizable": true,
-    "backgroundColor": "#0b1020",
+    "backgroundColor": "#181425",
     "toggleFullscreenKey": "F11",
     "crossOriginIsolated": false,
     "webgpuRequiredOnDesktop": false,
