@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Playable WebGPU-first deterministic ECS games built with the Brought Engine."
+    />
+    <title>Brought Games — WebGPU Arcade Hub</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2338bdf8'/%3E%3Cstop offset='100%25' stop-color='%23818cf8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%23070b14'/%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='none' stroke='%2338bdf8' stroke-opacity='0.35' stroke-width='2'/%3E%3Cpolygon points='32,10 52,32 32,54 12,32' fill='url(%23g)' opacity='0.92'/%3E%3Cpolygon points='32,18 44,32 32,46 20,32' fill='%23070b14' opacity='0.35'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-glow" aria-hidden="true"></div>
+
+    <div class="page-shell">
+      <header class="topbar">
+        <div class="topbar__inner">
+          <a class="brand" href="./" aria-label="Brought Games Home">
+            <span class="brand__mark" aria-hidden="true">
+              <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
+                <defs>
+                  <linearGradient id="prismGrad" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#38bdf8" />
+                    <stop offset="100%" stop-color="#818cf8" />
+                  </linearGradient>
+                </defs>
+                <rect x="1" y="1" width="34" height="34" rx="10" fill="#0d1527" stroke="rgba(56,189,248,0.35)" />
+                <polygon points="18,6 29,18 18,30 7,18" fill="url(#prismGrad)" />
+                <polygon points="18,11 24,18 18,25 12,18" fill="#070b14" fill-opacity="0.38" />
+              </svg>
+            </span>
+            <span class="brand__text">
+              <span class="brand__name">Brought Games</span>
+              <span class="brand__tag">WebGPU-First Deterministic ECS Arcade</span>
+            </span>
+          </a>
+
+          <div class="topbar__actions">
+            <div
+              id="gpu-badge"
+              class="gpu-badge gpu-badge--checking"
+              role="status"
+              aria-live="polite"
+              title="Checking browser WebGPU adapter availability"
+            >
+              <span class="gpu-badge__dot" aria-hidden="true"></span>
+              <span class="gpu-badge__label">Checking GPU…</span>
+            </div>
+
+            <nav class="nav-links" aria-label="Project links">
+              <a
+                class="nav-link"
+                href="https://github.com/bratyxd/brought"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Engine
+              </a>
+              <a
+                class="nav-link"
+                href="https://github.com/bratyxd/brought-games"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                GitHub
+              </a>
+            </nav>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section class="hero" aria-labelledby="hero-title">
+          <div class="hero__copy">
+            <p class="hero__eyebrow">Instant Browser Play · Zero Install</p>
+            <h1 id="hero-title" class="hero__title">Play Brought Engine Games</h1>
+            <p class="hero__subtitle">
+              Self-contained 2D &amp; 3D games built on Ritmo ECS, PixiJS v8, <code>@pixi/3d</code>,
+              and Rapier physics — rendered WebGPU-first with seamless WebGL2 fallback.
+            </p>
+          </div>
+
+          <dl class="hero__stats" aria-label="Catalog summary">
+            <div class="stat-pill">
+              <dt>Games</dt>
+              <dd id="stat-count">—</dd>
+            </div>
+            <div class="stat-pill">
+              <dt>Renderer</dt>
+              <dd id="stat-renderer">WebGPU / GL2</dd>
+            </div>
+            <div class="stat-pill">
+              <dt>Updated</dt>
+              <dd id="stat-updated">—</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="toolbar" aria-label="Browse and filter games">
+          <div class="toolbar__row">
+            <label class="search-box" for="search-input">
+              <svg
+                class="search-box__icon"
+                viewBox="0 0 20 20"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="9" r="6" />
+                <path d="M13.5 13.5L17.5 17.5" stroke-linecap="round" />
+              </svg>
+              <input
+                id="search-input"
+                class="search-box__input"
+                type="search"
+                placeholder="Search games, tags, or controls…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button
+                id="search-clear"
+                class="search-box__clear"
+                type="button"
+                aria-label="Clear search"
+                hidden
+              >
+                &times;
+              </button>
+              <kbd class="search-box__hint" aria-hidden="true">/</kbd>
+            </label>
+
+            <div class="toolbar__meta">
+              <label class="sort-control" for="sort-select">
+                <span class="sort-control__label">Sort</span>
+                <select id="sort-select" class="sort-control__select">
+                  <option value="updated">Recently Updated</option>
+                  <option value="alpha">Title (A–Z)</option>
+                  <option value="newest">Newest Added</option>
+                </select>
+              </label>
+
+              <p id="results-summary" class="results-summary" aria-live="polite">
+                Loading catalog…
+              </p>
+            </div>
+          </div>
+
+          <div id="tag-bar" class="tag-bar" role="group" aria-label="Filter by tag"></div>
+        </section>
+
+        <section class="catalog" aria-label="Playable games">
+          <div id="games-grid" class="games-grid" aria-busy="true">
+            <div class="skeleton-card" aria-hidden="true"></div>
+          </div>
+
+          <div id="empty-state" class="empty-state" hidden></div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footer__inner">
+          <p class="footer__copy">
+            Powered by
+            <a href="https://github.com/bratyxd/brought" target="_blank" rel="noopener noreferrer">
+              Brought Engine
+            </a>
+            · Ritmo ECS · PixiJS v8 + <code>@pixi/3d</code> · Rapier Physics
+          </p>
+          <p id="footer-meta" class="footer__meta">Static catalog via <code>./games.json</code></p>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

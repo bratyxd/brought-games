@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-28T04:54:22.410Z",
+  "games": [
+    {
+      "slug": "brought-demo",
+      "title": "Prism Orbit",
+      "description": "Mixed 3D + 2D deterministic ECS arena shooter built with Brought. Dodge orbiting threats, weave around Rapier3D monolith pillars, and unleash pulse bursts across escalating waves.",
+      "tags": [
+        "3d",
+        "2d",
+        "arena",
+        "shooter",
+        "ecs",
+        "webgpu"
+      ],
+      "controls": "WASD / Arrows Move · Mouse Aim & Fire · Space / Right-Click Pulse · P / Esc Pause · R Restart",
+      "playPath": "games/brought-demo/",
+      "sourcePath": "games/brought-demo",
+      "cover": "games/brought-demo/cover.png",
+      "engineVersion": "0.1.0",
+      "rendererPreference": [
+        "webgpu",
+        "webgl"
+      ],
+      "addedAt": "2026-12-28T04:53:24.315Z",
+      "updatedAt": "2026-12-28T04:54:22.410Z"
+    }
+  ]
+}

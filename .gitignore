@@ -1,0 +1,16 @@
+# Dependencies & local caches
+node_modules/
+games/*/node_modules/
+.pnpm-store/
+
+# Game build outputs (published web builds live under site/games/<slug>/)
+games/*/dist-web/
+games/*/release/
+games/*/.replays/
+games/*/.agents/skills/
+*.tsbuildinfo
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.log
