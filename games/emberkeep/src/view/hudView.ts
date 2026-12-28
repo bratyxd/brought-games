@@ -415,7 +415,7 @@ export function createHudView(params: {
     topHeight: 7,
     rightWidth: 7,
     bottomHeight: 7,
-    width: 470,
+    width: 500,
     height: 256,
   });
   titleCard.addChild(titlePanel);
@@ -433,25 +433,25 @@ export function createHudView(params: {
     },
   });
   titleHeading.anchor.set(0.5, 0);
-  titleHeading.position.set(235, 22);
+  titleHeading.position.set(250, 22);
   titleCard.addChild(titleHeading);
 
   const titleTagline = new Text({
     text: 'Claim the Crypt Key, forge your steel, and fell the Dark Warden.',
     style: {
       fontFamily: '"Courier New", Courier, monospace',
-      fontSize: 12,
+      fontSize: 11.5,
       fontWeight: 'bold',
       fill: 0xead4aa,
       stroke: { color: 0x181425, width: 3 },
       wordWrap: true,
-      wordWrapWidth: 420,
+      wordWrapWidth: 472,
       align: 'center',
       padding: 2,
     },
   });
   titleTagline.anchor.set(0.5, 0);
-  titleTagline.position.set(235, 76);
+  titleTagline.position.set(250, 80);
   titleCard.addChild(titleTagline);
 
   const playButton = createStaticButton({
@@ -464,7 +464,7 @@ export function createHudView(params: {
     tint: 0xfeae34,
     onClick: () => dispatch({ _tag: 'startGame' }),
   });
-  playButton.container.position.set(137, 128);
+  playButton.container.position.set(152, 126);
   titleCard.addChild(playButton.container);
 
   const titleKeys = new Text({
@@ -479,7 +479,7 @@ export function createHudView(params: {
     },
   });
   titleKeys.anchor.set(0.5, 0);
-  titleKeys.position.set(235, 192);
+  titleKeys.position.set(250, 192);
   titleCard.addChild(titleKeys);
 
   // ── 4. BLACKSMITH FORGE OVERLAY ────────────────────────────────────────
@@ -871,7 +871,7 @@ export function createHudView(params: {
     redrawScrim(pauseScrim);
     redrawScrim(endScrim);
 
-    titleCard.position.set(Math.round((screenW - 470) * 0.5), Math.round((screenH - 256) * 0.5));
+    titleCard.position.set(Math.round((screenW - 500) * 0.5), Math.round((screenH - 256) * 0.5));
     forgePanelRoot.position.set(
       Math.round((screenW - 556) * 0.5),
       Math.round((screenH - 318) * 0.5),

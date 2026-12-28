@@ -765,3 +765,14 @@ gh run watch $runId -R bratyxd/brought-games --exit-status
 ```
 
 Finally verify `https://bratyxd.github.io/brought-games/games/emberkeep/` returns HTTP 200.
+
+---
+
+## Deviations
+
+1. **Gamepad Bumper Button Names (`src/sim/controls.ts`)**: `@typeonce/ritmo-browser@0.30.0` `Gamepad.buttonNames` uses `'rightBumper'` / `'leftBumper'` (rather than `'rightShoulder'` / `'leftShoulder'`), and `Controls.actions().merge(...)` covers all actions cleanly across keyboard and gamepad without `lacking` warnings.
+2. **Simulation Lint Coverage for `src/data/**` (`.oxlintrc.json`)**: Added `"src/data/**"` alongside `"src/sim/**"` in the flat `.oxlintrc.json` simulation override so `ritmo-devtools lint src/lint.ts` validates simulation coverage for imported JSON/Zod schema modules (`src/data/schemas.ts`, `tuning.json`, `zones.json`).
+3. **Node 24 JSON Import Attributes (`src/sim/zones.ts`, `src/main.ts`, `tests/zones-data.test.ts`)**: Added standard ESM `with { type: 'json' }` attributes on `.json` imports required by Node 24's ESM loader used by `ritmo-devtools lint`.
+4. **Inline SVG Favicon (`index.html`)**: Added an inline `data:image/svg+xml` ember-shield favicon in `index.html` so browsers never emit a `/favicon.ico` 404 console error under local or subpath static hosting.
+5. **Chest Potions Overcap Safety (`src/sim/systems/player.ts`)**: Chest potion pickups (`+1 Potion` from Starter Chest / Crypt East Chest) add directly to `PlayerStats.potions` rather than discarding when already at `maxPotions`, while Ember Shrine restores `Math.max(potions, maxPotions)` so opening the Starter Chest at full satchel never wastes loot.
+6. **Web Audio Music Decode (`src/view/audio.ts`)**: Loaded the compact 96 kbps MP3 themes (`village-theme.mp3` 1.2 MB, `battle-theme.mp3` 0.95 MB) via standard Web Audio (`streaming: false`) instead of HTML `<audio>` range streaming so looping is gapless and Chromium never emits spurious `net::ERR_ABORTED` media range probes.

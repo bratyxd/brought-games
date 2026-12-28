@@ -561,8 +561,12 @@ export function createWorldView(params: {
         shrineSprites.push(sprite);
 
         const glow = new Graphics()
-          .circle(0, 0, 28)
-          .fill({ color: 0x2ce8f5, alpha: 0.13 });
+          .circle(0, 0, 26)
+          .fill({ color: 0x2ce8f5, alpha: 0.045 })
+          .circle(0, 0, 18)
+          .fill({ color: 0x2ce8f5, alpha: 0.075 })
+          .circle(0, 0, 10)
+          .fill({ color: 0xfeae34, alpha: 0.12 });
         glow.position.set(item.x, item.y);
         glow.blendMode = 'add';
         glowLayer.addChild(glow);
@@ -585,7 +589,11 @@ export function createWorldView(params: {
 
       const glow = new Graphics()
         .circle(0, 0, 22)
-        .fill({ color: 0xf77622, alpha: 0.15 });
+        .fill({ color: 0xf77622, alpha: 0.045 })
+        .circle(0, 0, 15)
+        .fill({ color: 0xf77622, alpha: 0.08 })
+        .circle(0, 0, 8)
+        .fill({ color: 0xfee761, alpha: 0.13 });
       glow.position.set(brazier.x, brazier.y - 2);
       glow.blendMode = 'add';
       glowLayer.addChild(glow);

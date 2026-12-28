@@ -294,7 +294,7 @@ export function createEmberkeepAudio(): EmberkeepAudioController {
         await service.load(VILLAGE_MUSIC_ALIAS, VILLAGE_MUSIC_URL, {
           channel: 'music',
           loop: true,
-          streaming: true,
+          streaming: false,
         });
         loadedVillage = true;
       } catch {
@@ -304,7 +304,7 @@ export function createEmberkeepAudio(): EmberkeepAudioController {
         await service.load(BATTLE_MUSIC_ALIAS, BATTLE_MUSIC_URL, {
           channel: 'music',
           loop: true,
-          streaming: true,
+          streaming: false,
         });
         loadedBattle = true;
       } catch {
