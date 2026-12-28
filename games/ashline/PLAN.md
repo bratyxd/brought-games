@@ -685,3 +685,13 @@ Every commit runs `tsc --noEmit` + `oxlint --type-aware` (flat 22 `ritmo/*` rule
    ```
 3. Run `pnpm run preview` and smoke-test `http://127.0.0.1:4173/brought-games/` -> click **Ashline** -> `http://127.0.0.1:4173/brought-games/games/ashline/` (0 404s, 0 console errors, live canvas).
 4. Commit specific paths (`games/ashline`, `site/games/ashline`, `site/games.json`), push to `origin main`, watch GitHub Pages workflow (`gh run watch`), and verify HTTP 200 at `https://bratyxd.github.io/brought-games/games/ashline/`.
+
+
+---
+
+## Deviations
+
+- Added `throttleReadyAt` (`Clock.Deadline<60> | null`) to `TrainState` and `reelCompleteAt`/`reelDurationSteps` step-exact deadlines to `harpoonState` so Helm throttle stepping and Harpoon reeling are 100% step-exact across saves/restores (pinned `SAVE_FINGERPRINT = "bb4a1edb3fb2f022"`).
+- Expanded `src/data/frontier.json` with explicit bidirectional return/supply loop contracts (12 total route legs across the 5 towns) so every outpost (including Ironspire Citadel) always exposes at least 2 outgoing contracts.
+- Added `makeSimulationWithServices` in `src/sim/index.ts` so `src/view/` injects the 5 dedicated `PixiNodeRegistry`s, `RenderClock`, `Atlas`, and click-callback services cleanly into `RenderSync` while keeping `src/sim/` 100% pure headless with zero Pixi/DOM imports.
+- Added a narrow `window.__ASHLINE_DEBUG__` diagnostic handle in `src/view/index.ts` exposing `{ backend, getView, sendIntent }` for Tier 2 WebGPU Playwright sanity assertions.

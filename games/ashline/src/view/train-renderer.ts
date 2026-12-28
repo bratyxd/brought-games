@@ -101,12 +101,12 @@ export function createTrainVisualRig(
       text: car.label,
       style: {
         fontFamily: 'monospace',
-        fontSize: 9,
-        fill: 0x94a3b8,
+        fontSize: 10,
+        fill: 0xcbd5e1,
       },
     });
     carTag.anchor.set(0.5, 0.5);
-    carTag.position.set(cx, -45);
+    carTag.position.set(cx, -50);
     trainContainer.addChild(carTag);
   }
 
@@ -191,18 +191,23 @@ export function createTrainVisualRig(
       node.addChild(s);
     }
 
-    const labelOffsetY = cfg.y <= 0 ? -20 : 20;
+    const labelOffsetY = cfg.y < 0 ? -24 : cfg.y > 0 ? 24 : -24;
+    const labelStr = STATION_LABELS[stationId];
+    const pillW = labelStr.length * 6 + 6;
+    const pill = new PIXI.Graphics()
+      .roundRect(-pillW * 0.5, labelOffsetY - 6, pillW, 12, 3)
+      .fill({ color: 0x12100f, alpha: 0.85 });
     const lbl = new PIXI.BitmapText({
-      text: STATION_LABELS[stationId],
+      text: labelStr,
       style: {
         fontFamily: 'monospace',
-        fontSize: 9,
-        fill: 0xe2e8f0,
+        fontSize: 8,
+        fill: 0xf5e6b8,
       },
     });
     lbl.anchor.set(0.5, 0.5);
     lbl.position.set(0, labelOffsetY);
-    node.addChild(lbl);
+    node.addChild(pill, lbl);
 
     trainContainer.addChild(node);
   }
