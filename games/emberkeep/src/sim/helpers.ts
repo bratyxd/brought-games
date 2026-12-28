@@ -1,11 +1,14 @@
 import { Clock, Ops, Vec2, type Query } from 'brought/core';
-import type { GameTuning } from '../data/schemas.ts';
+import type { GameTuning, ZoneEnemySpawn } from '../data/schemas.ts';
 
 export type ReadonlyGameTuning = Query.ReadonlyValue<GameTuning>;
 import {
   ActorRenderable,
   ActorVisual,
   Collider,
+  EnemyAiState,
+  EnemyData,
+  EnemyTag,
   Game,
   Health,
   PlayerCombatState,
@@ -107,5 +110,48 @@ export function buildFreshPlayerDraft(tuning: ReadonlyGameTuning) {
       },
     ],
     [PlayerCombatState, { _tag: 'idle' }],
+  );
+}
+
+export function buildEnemyDraft(spawn: ZoneEnemySpawn, tuning: ReadonlyGameTuning) {
+  const cfg = tuning.enemies[spawn.kind];
+  const startTransform = {
+    x: spawn.x,
+    y: spawn.y,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+  };
+  return Game.Command.spawn(
+    [EnemyTag, {}],
+    [Transform2D.Transform2D, startTransform],
+    [Transform2D.PreviousTransform2D, startTransform],
+    [ActorRenderable, { kind: spawn.kind }],
+    [
+      ActorVisual,
+      {
+        facingX: 0,
+        facingY: 1,
+        moving: false,
+        flashUntil: null,
+        attackArcSeq: 0,
+      },
+    ],
+    [Collider, { radius: cfg.radius }],
+    [Health, { current: cfg.maxHp, max: cfg.maxHp }],
+    [
+      EnemyData,
+      {
+        spawnId: spawn.spawnId,
+        kind: spawn.kind,
+        homeX: spawn.x,
+        homeY: spawn.y,
+        lastHitAttackSeq: 0,
+        phase: 1,
+        patternIndex: 0,
+        cooldownUntil: null,
+      },
+    ],
+    [EnemyAiState, { _tag: 'idle' }],
   );
 }

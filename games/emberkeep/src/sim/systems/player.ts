@@ -1,19 +1,22 @@
 import { Clock, Collide2, Vec2 } from 'brought/core';
-import { deadlineFromSec, normalizeDirection } from '../helpers.ts';
+import { computePotionHeal, deadlineFromSec, normalizeDirection } from '../helpers.ts';
 import {
   ActorVisual,
   AimActionIntent,
   Collider,
   FeedbackEvent,
   Game,
+  Health,
   Input,
   PlayerCombatState,
   PlayerStats,
   PlayerTag,
   PointerHold,
   Time,
+  ToastState,
   Transform2D,
   Tuning,
+  UiIntent,
   WorldProgress,
 } from '../schema.ts';
 import { findTriggeredPortal, getZoneWalls } from '../zones.ts';
@@ -398,6 +401,96 @@ export const StepPlayerInputAndMovement = Game.System(
           }));
         }
       }
+    }
+  },
+);
+
+export const StepPlayerInteract = Game.System(
+  'Emberkeep/StepPlayerInteract',
+  {
+    resources: {
+      input: Game.System.readResource(Input),
+      time: Game.System.readResource(Time),
+      tuning: Game.System.readResource(Tuning),
+      toast: Game.System.writeResource(ToastState),
+    },
+    events: {
+      uiIntents: Game.System.readEvent(UiIntent),
+      feedback: Game.System.writeEvent(FeedbackEvent),
+    },
+    queries: {
+      players: Game.Query({
+        selection: {
+          transform: Game.Query.read(Transform2D.Transform2D),
+          health: Game.Query.write(Health),
+          stats: Game.Query.write(PlayerStats),
+        },
+        with: [PlayerTag],
+      }),
+    },
+  },
+  ({ resources, events, queries }) => {
+    const input = resources.input.get();
+    const time = resources.time.get();
+    const tuning = resources.tuning.get();
+
+    let wantPotion = input.actions.potion.pressed;
+    for (const intent of events.uiIntents.all()) {
+      if (intent._tag === 'usePotion') {
+        wantPotion = true;
+      }
+    }
+
+    if (!wantPotion) {
+      return;
+    }
+
+    for (const { count, transform, health, stats } of queries.players.each()) {
+      if (count === 0) continue;
+      const pPos = transform[0]!;
+      const pHealth = health[0]!;
+      const pStats = stats[0]!;
+
+      const potionReady =
+        pStats.potionCooldownUntil === null || Clock.reached(time, pStats.potionCooldownUntil);
+      if (!potionReady) {
+        return;
+      }
+      if (pStats.potions <= 0) {
+        resources.toast.set({
+          code: 'no_potions',
+          amount: 0,
+          expireAt: deadlineFromSec(time, 1.5),
+        });
+        events.feedback.emit({ _tag: 'ui_denied' });
+        return;
+      }
+      if (pHealth.current >= pHealth.max) {
+        resources.toast.set({
+          code: 'hp_full',
+          amount: 0,
+          expireAt: deadlineFromSec(time, 1.5),
+        });
+        events.feedback.emit({ _tag: 'ui_denied' });
+        return;
+      }
+
+      const healAmount = computePotionHeal(pStats.satchelTier, tuning);
+      const nextHp = Math.min(pHealth.max, pHealth.current + healAmount);
+      const actualHealed = nextHp - pHealth.current;
+
+      health[0] = { current: nextHp, max: pHealth.max };
+      stats[0] = {
+        ...pStats,
+        potions: pStats.potions - 1,
+        potionCooldownUntil: deadlineFromSec(time, tuning.player.potionCooldownSec),
+      };
+      events.feedback.emit({
+        _tag: 'potion_used',
+        x: pPos.x,
+        y: pPos.y,
+        healed: actualHealed,
+      });
     }
   },
 );

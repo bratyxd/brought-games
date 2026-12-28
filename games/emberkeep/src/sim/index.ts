@@ -22,6 +22,7 @@ import {
   initialToastState,
   initialWorldProgress,
 } from './schema.ts';
+import { ResolveCombatHits } from './systems/combat.ts';
 import {
   AdvanceTime,
   CaptureInput,
@@ -32,6 +33,7 @@ import {
 import {
   SnapshotPrevTransforms,
   StepPlayerInputAndMovement,
+  StepPlayerInteract,
 } from './systems/player.ts';
 import { DEFAULT_TUNING } from './zones.ts';
 
@@ -39,6 +41,7 @@ export * from './controls.ts';
 export * from './helpers.ts';
 export * from './inspector.ts';
 export * from './schema.ts';
+export * from './systems/combat.ts';
 export * from './systems/flow.ts';
 export * from './systems/player.ts';
 export * from './zones.ts';
@@ -60,6 +63,8 @@ export const update = Game.Schedule(
     [isPlaying],
     SnapshotPrevTransforms,
     StepPlayerInputAndMovement,
+    StepPlayerInteract,
+    ResolveCombatHits,
     Game.Schedule.applyDeferred(),
   ),
   Game.Schedule.applyStateTransitions(),
