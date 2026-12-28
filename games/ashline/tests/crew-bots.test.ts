@@ -2,16 +2,17 @@ import { Events } from 'brought/core';
 import { stepFixedTicks } from 'brought/testing';
 import { describe, expect, it } from 'vitest';
 import {
+  CrewIdentity,
   CrewLocalPos,
   CrewState,
   CrewTag,
   CrewVitals,
-  CrewIdentity,
   DEFAULT_TUNING,
   FeedbackEvent,
   Game,
+  UiIntent,
   clampToTrainInterior,
-  ignoreTransitionResult,
+  transitionCrewToDowned,
   update,
 } from '../src/sim/index.ts';
 import {
@@ -19,6 +20,8 @@ import {
   patchCampaignResource,
   patchTrainResource,
   spawnTestCrisis,
+  spawnTestRaider,
+  spawnTestTrackEntity,
   startTestLeg,
 } from './test-helpers.ts';
 
@@ -71,9 +74,7 @@ function makeDownBotSchedule(slot: 1 | 2 | 3, x: number, y: number) {
           if (identity[i]!.slot === slot) {
             localPos[i] = { x, y, facingX: 1, facingY: 0 };
             vitals[i] = { ...vitals[i]!, hp: 0, reviveProgress: 0 };
-            if (state[i]!._tag === 'Idle') {
-              ignoreTransitionResult(state.transition(i, { from: 'Idle', to: 'Downed' }));
-            }
+            transitionCrewToDowned(state, i);
           }
         }
       }
@@ -211,11 +212,115 @@ describe('Cutaway crew movement, tools, crises, revives, and hull-zero wreck', (
     expect(feedback.take().some((e) => e.value.kind === 'crew_revived')).toBe(true);
 
     // Breach drains hull to 0 -> transitions cleanly to Wrecked({ cause: 'hull_zero' })
+    // Place breach and down bots so Fixer doesn't patch it first
+    expect(runtime.tick(makeDownBotSchedule(1, -300, 0)).ok).toBe(true);
+    expect(runtime.tick(makeDownBotSchedule(2, -300, 0)).ok).toBe(true);
+    expect(runtime.tick(makeDownBotSchedule(3, -300, 0)).ok).toBe(true);
     patchCampaignResource(runtime, (cur) => ({ ...cur, hull: 1 }));
     spawnTestCrisis(runtime, 'breach', 1, -160, 0);
     expect(stepFixedTicks(runtime, update, 60).ok).toBe(true);
     const wreckedView = getView(runtime);
     expect(wreckedView.flow).toBe('Wrecked');
     expect(wreckedView.wreckCause).toBe('hull_zero');
+  });
+
+  it('runs autonomous Stoker coal fetch/feed cycle and high-heat steam venting', () => {
+    const { runtime } = startTestLeg();
+    const feedback = Events.reader(runtime, FeedbackEvent);
+
+    // Drop steam low -> Stoker walks from Boiler Car to Cargo Coal Hopper, grabs coal, returns to Furnace, and feeds!
+    patchTrainResource(runtime, (cur) => ({ ...cur, steamPressure: 30, boilerHeat: 25 }));
+    const fuelStart = getView(runtime).campaign.fuel;
+
+    expect(stepFixedTicks(runtime, update, 420).ok).toBe(true);
+    const afterFeed = getView(runtime);
+    expect(afterFeed.campaign.fuel).toBeLessThan(fuelStart);
+    expect(feedback.take().some((e) => e.value.kind === 'coal_feed')).toBe(true);
+
+    // Spike boiler heat -> Stoker walks to Vent Valve and cools heat down below stop threshold
+    patchTrainResource(runtime, (cur) => ({ ...cur, boilerHeat: 88, steamPressure: 85 }));
+    expect(stepFixedTicks(runtime, update, 180).ok).toBe(true);
+    const afterVent = getView(runtime);
+    expect(afterVent.train.boilerHeat).toBeLessThan(65);
+    expect(feedback.take().some((e) => e.value.kind === 'steam_vent')).toBe(true);
+  });
+
+  it('runs autonomous Fixer triage (revives downed player, extinguishes fire, patches breach)', () => {
+    const { runtime } = startTestLeg();
+    const feedback = Events.reader(runtime, FeedbackEvent);
+
+    // Spawn a fire and a breach in Gun Car -> Fixer grabs tools and resolves both
+    spawnTestCrisis(runtime, 'fire', 1, -160, -10);
+    spawnTestCrisis(runtime, 'breach', 1, -140, 12);
+    expect(getView(runtime).activeFires).toBe(1);
+    expect(getView(runtime).activeBreaches).toBe(1);
+
+    expect(stepFixedTicks(runtime, update, 560).ok).toBe(true);
+    const after = getView(runtime);
+    expect(after.activeFires).toBe(0);
+    expect(after.activeBreaches).toBe(0);
+    const kinds = feedback.take().map((e) => e.value.kind);
+    expect(kinds).toContain('fire_extinguished');
+    expect(kinds).toContain('breach_patched');
+  });
+
+  it('runs autonomous Gunner turret/harpoon targeting and yields instantly when player takes over station', () => {
+    const { runtime } = startTestLeg({
+      keyboard: [
+        // Wait for Gunner to claim Turret, then Player presses E at Turret to take over
+        { frame: 45, press: ['interact'] },
+        { frame: 46, release: ['interact'] },
+      ],
+    });
+    const feedback = Events.reader(runtime, FeedbackEvent);
+
+    // Spawn a raider in Gunner's range so Gunner claims Turret and fires
+    spawnTestRaider(runtime, 'skiff', 'top', -100, -170);
+    expect(stepFixedTicks(runtime, update, 40).ok).toBe(true);
+
+    let view = getView(runtime);
+    const gunner = view.crew[2]!;
+    expect(gunner.operatingStation).toBe('turret');
+    expect(feedback.take().some((e) => e.value.kind === 'cannon_fire')).toBe(true);
+
+    // Place player right at Turret before frame 45 E press -> Player takes Turret and Gunner yields immediately!
+    const turret = DEFAULT_TUNING.trainLayout.stations.turret;
+    expect(runtime.tick(makeMovePlayerSchedule(turret.x, turret.y)).ok).toBe(true);
+    expect(stepFixedTicks(runtime, update, 10).ok).toBe(true);
+
+    view = getView(runtime);
+    expect(view.crew[0]!.operatingStation).toBe('turret');
+    expect(view.crew[2]!.operatingStation).toBeNull();
+  });
+
+  it('obeys rally orders to man Helm and autonomously dodge imminent lane hazards', () => {
+    const { runtime } = startTestLeg();
+    const feedback = Events.reader(runtime, FeedbackEvent);
+
+    // Rally Fixer (slot 3) to Helm via UiIntent
+    Events.send(runtime, UiIntent, {
+      kind: 'rally_bot',
+      botSlot: 3,
+      targetKind: 'station',
+      station: 'helm',
+    });
+
+    // Give Fixer time to walk across cars to Cab Helm (~4.5s = 270 ticks)
+    expect(stepFixedTicks(runtime, update, 300).ok).toBe(true);
+    let view = getView(runtime);
+    expect(view.crew[3]!.operatingStation).toBe('helm');
+    expect(view.train.lane).toBe(1);
+
+    // Spawn a rockfall right ahead on lane 1 -> Bot at Helm dodges out of lane 1!
+    const noseWorldX =
+      DEFAULT_TUNING.world.trainCenterX + DEFAULT_TUNING.trainLayout.cars[3].maxX;
+    spawnTestTrackEntity(runtime, 'rockfall', 1, noseWorldX + 160);
+
+    expect(stepFixedTicks(runtime, update, 5).ok).toBe(true);
+    view = getView(runtime);
+    expect(view.train.lane).not.toBe(1);
+    const kinds = feedback.take().map((e) => e.value.kind);
+    expect(kinds).toContain('rally_ping');
+    expect(kinds).toContain('rail_switch');
   });
 });

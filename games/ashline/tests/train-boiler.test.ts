@@ -12,6 +12,7 @@ import {
   update,
 } from '../src/sim/index.ts';
 import {
+  downBots,
   patchCampaignResource,
   patchTrainResource,
   readCampaignResource,
@@ -121,6 +122,9 @@ describe('Train helm, propulsion, boiler, overheat/meltdown, and leg arrival', (
   it('spawns furnace fires on sustained overheat and triggers meltdown after grace period', () => {
     const { runtime } = startTestLeg({ legId: 'brimstone_to_ironspire' });
     const feedback = Events.reader(runtime, FeedbackEvent);
+
+    // Isolate boiler meltdown from autonomous Stoker venting / Fixer firefighting
+    downBots(runtime);
 
     patchTrainResource(runtime, (cur) => ({
       ...cur,

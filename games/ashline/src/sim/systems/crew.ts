@@ -28,10 +28,19 @@ import {
   FeedbackEvent,
   Game,
   Input,
+  LegEntities,
   PointerAim,
+  ProjectileData,
+  ProjectileRenderable,
+  ProjectileTag,
+  RaiderData,
+  RaiderTag,
   StationOccupancy,
   Time,
+  TrackEntityData,
+  TrackEntityTag,
   TrainState,
+  Transform2D,
   Tuning,
   UiIntent,
   type BotOrderData,
@@ -42,6 +51,14 @@ import {
   stepTrainThrottle,
   trySwitchTrainLane,
 } from './train.ts';
+import {
+  findBestHarpoonTarget,
+  findBestTurretTarget,
+  tryFireTurret,
+  tryLaunchHarpoon,
+  type SalvageTargetSnapshot,
+  type WeaponTargetSnapshot,
+} from './weapons.ts';
 
 type CrewStateSlot = Query.EntityStateBatchSlot<
   (typeof CrewState)['states'],
@@ -582,8 +599,31 @@ export const StepPlayerControl = Game.System(
         },
         with: [CrisisTag],
       }),
+      raiders: Game.Query({
+        selection: {
+          data: Game.Query.read(RaiderData),
+          transform: Game.Query.read(Transform2D.Transform),
+        },
+        with: [RaiderTag],
+      }),
+      trackEntities: Game.Query({
+        selection: {
+          data: Game.Query.write(TrackEntityData),
+          transform: Game.Query.read(Transform2D.Transform),
+        },
+        with: [TrackEntityTag],
+      }),
     },
-    commands: Command.allow(Command.despawns(CrisisTag)),
+    commands: Command.allow(
+      Command.despawns(CrisisTag),
+      Command.spawns(
+        ProjectileTag,
+        ProjectileData,
+        Transform2D.Transform,
+        Transform2D.PreviousTransform,
+        ProjectileRenderable,
+      ),
+    ),
   },
   ({ resources, events, queries, commands }) => {
     const time = resources.time.get();
@@ -599,16 +639,50 @@ export const StepPlayerControl = Game.System(
     let campaign = resources.campaign.get();
     let occupancy = resources.occupancy.get();
 
-    // Check whether Car 2 (boiler) has a breach for venting efficiency
+    // Check whether Car 1 (weapons) or Car 2 (boiler) has a breach
     let boilerCarHasBreach = false;
+    let weaponsCarHasBreach = false;
     for (const { count, data } of queries.crises.each()) {
       for (let i = 0; i < count; i++) {
         const c = data[i]!;
-        if (c.kind === 'breach' && c.carIndex === 2) {
-          boilerCarHasBreach = true;
+        if (c.kind === 'breach') {
+          if (c.carIndex === 2) boilerCarHasBreach = true;
+          if (c.carIndex === 1) weaponsCarHasBreach = true;
         }
       }
     }
+
+    const turretTargets: WeaponTargetSnapshot[] = [];
+    for (const { count, entities, transform } of queries.raiders.each()) {
+      for (let i = 0; i < count; i++) {
+        const tr = transform[i]!;
+        turretTargets.push({ id: entities[i]!, worldX: tr.x, worldY: tr.y, kind: 'raider' });
+      }
+    }
+
+    const salvageTargets: SalvageTargetSnapshot[] = [];
+    for (const { count, entities, data, transform } of queries.trackEntities.each()) {
+      for (let i = 0; i < count; i++) {
+        const te = data[i]!;
+        const tr = transform[i]!;
+        if (te.kind === 'rockfall') {
+          turretTargets.push({ id: entities[i]!, worldX: tr.x, worldY: tr.y, kind: 'rockfall' });
+        } else if (
+          (te.kind === 'salvage_crate' || te.kind === 'derelict_wreck') &&
+          !te.harpooned
+        ) {
+          salvageTargets.push({
+            id: entities[i]!,
+            worldX: tr.x,
+            worldY: tr.y,
+            scrapValue: te.scrapValue,
+            fuelValue: te.fuelValue,
+          });
+        }
+      }
+    }
+
+    let harpoonedTrackId: number | null = null;
 
     let claimedStation: { readonly station: StationId; readonly playerId: number } | null = null;
     let reviveTarget: { readonly id: number; readonly dtRate: number } | null = null;
@@ -708,28 +782,85 @@ export const StepPlayerControl = Game.System(
           } else if (stationId === 'turret') {
             const move = input.vectors.move;
             const turretWorld = getStationWorldPos(tuning, train.trainY, 'turret');
+            let aimAngle = train.turretAimAngle;
             if (pointer.active) {
-              const angle = Ops.atan2(
+              aimAngle = Ops.atan2(
                 pointer.worldY - turretWorld.y,
                 pointer.worldX - turretWorld.x,
               );
-              train = { ...train, turretAimAngle: angle };
             } else if (Math.abs(move.x) > 0.2 || Math.abs(move.y) > 0.2) {
-              const angle = Ops.atan2(move.y, move.x);
-              train = { ...train, turretAimAngle: angle };
+              aimAngle = Ops.atan2(move.y, move.x);
+            } else {
+              const autoTarget = findBestTurretTarget(tuning, train.trainY, turretTargets);
+              if (autoTarget) {
+                aimAngle = Ops.atan2(
+                  autoTarget.worldY - turretWorld.y,
+                  autoTarget.worldX - turretWorld.x,
+                );
+              }
+            }
+            train = { ...train, turretAimAngle: aimAngle };
+
+            if (input.actions.primary.held || pointer.fireHeld || pointer.firePressed) {
+              const shot = tryFireTurret({
+                train,
+                campaign,
+                time,
+                tuning,
+                aimAngle,
+                rateScale: 1,
+                weaponsCarHasBreach,
+              });
+              if (shot.fired && shot.shellDraft && shot.event) {
+                train = shot.train;
+                commands.spawnIn(LegEntities, shot.shellDraft);
+                events.feedback.emit(shot.event);
+              }
             }
           } else if (stationId === 'harpoon') {
             const move = input.vectors.move;
             const harpoonWorld = getStationWorldPos(tuning, train.trainY, 'harpoon');
+            let aimAngle = train.harpoonAimAngle;
             if (pointer.active) {
-              const angle = Ops.atan2(
+              aimAngle = Ops.atan2(
                 pointer.worldY - harpoonWorld.y,
                 pointer.worldX - harpoonWorld.x,
               );
-              train = { ...train, harpoonAimAngle: angle };
             } else if (Math.abs(move.x) > 0.2 || Math.abs(move.y) > 0.2) {
-              const angle = Ops.atan2(move.y, move.x);
-              train = { ...train, harpoonAimAngle: angle };
+              aimAngle = Ops.atan2(move.y, move.x);
+            }
+            train = { ...train, harpoonAimAngle: aimAngle };
+
+            if (
+              input.actions.primary.pressed ||
+              input.actions.primary.held ||
+              pointer.firePressed ||
+              pointer.fireHeld
+            ) {
+              const target = findBestHarpoonTarget(
+                tuning,
+                campaign.upgrades,
+                train.trainY,
+                salvageTargets,
+                pointer.active || Math.abs(move.x) > 0.2 || Math.abs(move.y) > 0.2
+                  ? aimAngle
+                  : undefined,
+              );
+              if (target) {
+                const res = tryLaunchHarpoon({
+                  train,
+                  campaign,
+                  time,
+                  tuning,
+                  target,
+                  weaponsCarHasBreach,
+                });
+                if (res.launched && res.event) {
+                  train = res.train;
+                  harpoonedTrackId = target.id;
+                  events.feedback.emit(res.event);
+                }
+              }
             }
           }
           break;
@@ -925,6 +1056,17 @@ export const StepPlayerControl = Game.System(
             }
           } else {
             data[i] = { ...c, progress: nextProg };
+          }
+        }
+      }
+    }
+
+    // Mark harpooned salvage crate/wreck
+    if (harpoonedTrackId !== null) {
+      for (const { count, entities, data } of queries.trackEntities.each()) {
+        for (let i = 0; i < count; i++) {
+          if (entities[i] === harpoonedTrackId) {
+            data[i] = { ...data[i]!, harpooned: true };
           }
         }
       }

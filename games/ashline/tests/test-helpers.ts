@@ -4,6 +4,11 @@ import { expect } from 'vitest';
 import type { CarIndex, LaneIndex, RaiderKind, TrackEntityKind } from '../src/data/schemas.ts';
 import {
   CampaignState,
+  CrewIdentity,
+  CrewLocalPos,
+  CrewState,
+  CrewTag,
+  CrewVitals,
   CrisisData,
   CrisisRenderable,
   CrisisTag,
@@ -30,6 +35,7 @@ import {
   makeScriptedControls,
   makeSimulation,
   setup,
+  transitionCrewToDowned,
   update,
   type CampaignStateData,
   type GameRuntime,
@@ -334,6 +340,41 @@ export function spawnTestRaider(
   worldY?: number,
 ): void {
   const res = runtime.tick(makeSpawnRaiderSchedule(kind, flank, worldX, worldY));
+  expect(res.ok).toBe(true);
+}
+
+function makeDownBotsSchedule(slots: readonly (1 | 2 | 3)[]) {
+  const sys = Game.System(
+    'Ashline/TestDownBots',
+    {
+      queries: {
+        crew: Game.Query({
+          selection: {
+            identity: Game.Query.read(CrewIdentity),
+            vitals: Game.Query.write(CrewVitals),
+            state: Game.Query.write(CrewState),
+          },
+          with: [CrewTag],
+        }),
+      },
+    },
+    ({ queries }) => {
+      for (const { count, identity, vitals, state } of queries.crew.each()) {
+        for (let i = 0; i < count; i++) {
+          const slot = identity[i]!.slot;
+          if (slot !== 0 && slots.includes(slot)) {
+            vitals[i] = { ...vitals[i]!, hp: 0, reviveProgress: 0 };
+            transitionCrewToDowned(state, i);
+          }
+        }
+      }
+    },
+  );
+  return Game.Schedule(sys);
+}
+
+export function downBots(runtime: GameRuntime, slots: readonly (1 | 2 | 3)[] = [1, 2, 3]): void {
+  const res = runtime.tick(makeDownBotsSchedule(slots));
   expect(res.ok).toBe(true);
 }
 
