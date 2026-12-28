@@ -1,0 +1,274 @@
+{
+  "towns": [
+    {
+      "id": "cinderpost",
+      "name": "Cinderpost",
+      "x": 0.14,
+      "y": 0.52,
+      "startProsperity": 1,
+      "tagline": "Smelter railhead on the edge of the Wastes"
+    },
+    {
+      "id": "rustwater",
+      "name": "Rustwater Crossing",
+      "x": 0.38,
+      "y": 0.28,
+      "startProsperity": 0,
+      "tagline": "Canyon aquifer choked with slate slides"
+    },
+    {
+      "id": "slagworks",
+      "name": "Slagworks Depot",
+      "x": 0.44,
+      "y": 0.74,
+      "startProsperity": 0,
+      "tagline": "Foundry yard beset by sand-skiff raiders"
+    },
+    {
+      "id": "brimstone",
+      "name": "Brimstone Junction",
+      "x": 0.68,
+      "y": 0.36,
+      "startProsperity": 0,
+      "tagline": "Geothermal fissures and shattered trestles"
+    },
+    {
+      "id": "ironspire",
+      "name": "Ironspire Citadel",
+      "x": 0.86,
+      "y": 0.56,
+      "startProsperity": 0,
+      "tagline": "Armored frontier terminus at the end of the line"
+    }
+  ],
+  "legs": [
+    {
+      "id": "cinder_to_rustwater",
+      "fromTownId": "cinderpost",
+      "toTownId": "rustwater",
+      "contractName": "Aquifer Pipe Parts",
+      "distanceMeters": 1550,
+      "difficulty": 1,
+      "rewardScrap": 65,
+      "rewardFuel": 4,
+      "hazardProfile": {
+        "hazardIntervalSec": 5.8,
+        "brokenRailRatio": 0.26,
+        "salvageIntervalSec": 6.5,
+        "wreckRatio": 0.32,
+        "raiderIntervalSec": 16.0,
+        "gunTruckRatio": 0.15,
+        "ambientHeat": 0
+      }
+    },
+    {
+      "id": "cinder_to_slagworks",
+      "fromTownId": "cinderpost",
+      "toTownId": "slagworks",
+      "contractName": "Foundry Coal Manifest",
+      "distanceMeters": 1700,
+      "difficulty": 1,
+      "rewardScrap": 80,
+      "rewardFuel": 4,
+      "hazardProfile": {
+        "hazardIntervalSec": 7.2,
+        "brokenRailRatio": 0.34,
+        "salvageIntervalSec": 7.5,
+        "wreckRatio": 0.35,
+        "raiderIntervalSec": 12.5,
+        "gunTruckRatio": 0.25,
+        "ambientHeat": 0.6
+      }
+    },
+    {
+      "id": "rustwater_to_brimstone",
+      "fromTownId": "rustwater",
+      "toTownId": "brimstone",
+      "contractName": "Coolant Core Delivery",
+      "distanceMeters": 1900,
+      "difficulty": 2,
+      "rewardScrap": 105,
+      "rewardFuel": 5,
+      "hazardProfile": {
+        "hazardIntervalSec": 6.0,
+        "brokenRailRatio": 0.44,
+        "salvageIntervalSec": 6.8,
+        "wreckRatio": 0.48,
+        "raiderIntervalSec": 11.5,
+        "gunTruckRatio": 0.35,
+        "ambientHeat": 1.6
+      }
+    },
+    {
+      "id": "rustwater_to_cinder",
+      "fromTownId": "rustwater",
+      "toTownId": "cinderpost",
+      "contractName": "Filter Tank Return",
+      "distanceMeters": 1500,
+      "difficulty": 1,
+      "rewardScrap": 60,
+      "rewardFuel": 4,
+      "hazardProfile": {
+        "hazardIntervalSec": 6.2,
+        "brokenRailRatio": 0.28,
+        "salvageIntervalSec": 6.6,
+        "wreckRatio": 0.34,
+        "raiderIntervalSec": 15.0,
+        "gunTruckRatio": 0.18,
+        "ambientHeat": 0
+      }
+    },
+    {
+      "id": "slagworks_to_brimstone",
+      "fromTownId": "slagworks",
+      "toTownId": "brimstone",
+      "contractName": "Armored Plate Convoy",
+      "distanceMeters": 1850,
+      "difficulty": 2,
+      "rewardScrap": 105,
+      "rewardFuel": 5,
+      "hazardProfile": {
+        "hazardIntervalSec": 6.5,
+        "brokenRailRatio": 0.4,
+        "salvageIntervalSec": 7.2,
+        "wreckRatio": 0.42,
+        "raiderIntervalSec": 10.0,
+        "gunTruckRatio": 0.45,
+        "ambientHeat": 1.2
+      }
+    },
+    {
+      "id": "slagworks_to_ironspire",
+      "fromTownId": "slagworks",
+      "toTownId": "ironspire",
+      "contractName": "Slagline Heavy Freight",
+      "distanceMeters": 2150,
+      "difficulty": 3,
+      "rewardScrap": 145,
+      "rewardFuel": 6,
+      "hazardProfile": {
+        "hazardIntervalSec": 5.6,
+        "brokenRailRatio": 0.45,
+        "salvageIntervalSec": 7.0,
+        "wreckRatio": 0.5,
+        "raiderIntervalSec": 8.8,
+        "gunTruckRatio": 0.6,
+        "ambientHeat": 1.4
+      }
+    },
+    {
+      "id": "slagworks_to_cinder",
+      "fromTownId": "slagworks",
+      "toTownId": "cinderpost",
+      "contractName": "Pig-Iron Backhaul",
+      "distanceMeters": 1650,
+      "difficulty": 1,
+      "rewardScrap": 72,
+      "rewardFuel": 4,
+      "hazardProfile": {
+        "hazardIntervalSec": 7.0,
+        "brokenRailRatio": 0.32,
+        "salvageIntervalSec": 7.2,
+        "wreckRatio": 0.35,
+        "raiderIntervalSec": 13.0,
+        "gunTruckRatio": 0.25,
+        "ambientHeat": 0.4
+      }
+    },
+    {
+      "id": "brimstone_to_ironspire",
+      "fromTownId": "brimstone",
+      "toTownId": "ironspire",
+      "contractName": "Citadel Relief Express",
+      "distanceMeters": 2250,
+      "difficulty": 3,
+      "rewardScrap": 155,
+      "rewardFuel": 6,
+      "hazardProfile": {
+        "hazardIntervalSec": 5.2,
+        "brokenRailRatio": 0.48,
+        "salvageIntervalSec": 6.5,
+        "wreckRatio": 0.56,
+        "raiderIntervalSec": 9.2,
+        "gunTruckRatio": 0.55,
+        "ambientHeat": 2.0
+      }
+    },
+    {
+      "id": "brimstone_to_rustwater",
+      "fromTownId": "brimstone",
+      "toTownId": "rustwater",
+      "contractName": "Sulfur Valve Supply",
+      "distanceMeters": 1820,
+      "difficulty": 2,
+      "rewardScrap": 95,
+      "rewardFuel": 5,
+      "hazardProfile": {
+        "hazardIntervalSec": 6.2,
+        "brokenRailRatio": 0.42,
+        "salvageIntervalSec": 6.8,
+        "wreckRatio": 0.45,
+        "raiderIntervalSec": 11.8,
+        "gunTruckRatio": 0.35,
+        "ambientHeat": 1.3
+      }
+    },
+    {
+      "id": "brimstone_to_slagworks",
+      "fromTownId": "brimstone",
+      "toTownId": "slagworks",
+      "contractName": "Boiler Rivet Shipment",
+      "distanceMeters": 1800,
+      "difficulty": 2,
+      "rewardScrap": 98,
+      "rewardFuel": 5,
+      "hazardProfile": {
+        "hazardIntervalSec": 6.4,
+        "brokenRailRatio": 0.38,
+        "salvageIntervalSec": 7.0,
+        "wreckRatio": 0.42,
+        "raiderIntervalSec": 10.6,
+        "gunTruckRatio": 0.42,
+        "ambientHeat": 1.0
+      }
+    },
+    {
+      "id": "ironspire_to_brimstone",
+      "fromTownId": "ironspire",
+      "toTownId": "brimstone",
+      "contractName": "Citadel Relief Return",
+      "distanceMeters": 2100,
+      "difficulty": 3,
+      "rewardScrap": 145,
+      "rewardFuel": 6,
+      "hazardProfile": {
+        "hazardIntervalSec": 5.4,
+        "brokenRailRatio": 0.46,
+        "salvageIntervalSec": 6.6,
+        "wreckRatio": 0.52,
+        "raiderIntervalSec": 9.5,
+        "gunTruckRatio": 0.52,
+        "ambientHeat": 1.8
+      }
+    },
+    {
+      "id": "ironspire_to_slagworks",
+      "fromTownId": "ironspire",
+      "toTownId": "slagworks",
+      "contractName": "Armory Salvage Loop",
+      "distanceMeters": 2050,
+      "difficulty": 3,
+      "rewardScrap": 140,
+      "rewardFuel": 6,
+      "hazardProfile": {
+        "hazardIntervalSec": 5.8,
+        "brokenRailRatio": 0.42,
+        "salvageIntervalSec": 6.8,
+        "wreckRatio": 0.5,
+        "raiderIntervalSec": 9.0,
+        "gunTruckRatio": 0.55,
+        "ambientHeat": 1.2
+      }
+    }
+  ]
+}

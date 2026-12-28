@@ -1,27 +1,98 @@
-import { Clock, type Debug, Snapshot } from '@typeonce/ritmo';
-import { Game, STEP } from './schema.ts';
+import {
+  Clock,
+  Random,
+  Snapshot,
+  createNoopAudioService,
+  type AudioService,
+  type Debug,
+  type InputCapture,
+} from 'brought/core';
+import { DEFAULT_FRONTIER, DEFAULT_TUNING } from './data.ts';
+import {
+  makeControls,
+  makeIdleInput,
+  makeScriptedControls,
+} from './controls.ts';
+import {
+  createEmptyOccupancy,
+  createIdlePointerAim,
+  createInitialCampaignState,
+  createInitialTrainState,
+} from './helpers.ts';
+import {
+  AudioServiceDesc,
+  ControlsInput,
+  Game,
+  GameFlow,
+  STEP,
+} from './schema.ts';
+import { AdvanceTime, CaptureInput, HandleFlowAndIntents, InitCampaign } from './systems/flow.ts';
 
+export * from '../data/schemas.ts';
+export * from './controls.ts';
+export * from './data.ts';
+export * from './helpers.ts';
+export * from './inspector.ts';
 export * from './schema.ts';
-export * from './systems.ts';
+export * from './systems/flow.ts';
 
-export const SAVE_FINGERPRINT = 'ea7bf54e9c8dc61f' as const;
+export const SAVE_FINGERPRINT = 'a57f410f56c1240d' as const;
+
+export const setup = Game.Schedule(InitCampaign, Game.Schedule.applyDeferred());
+
+export const update = Game.Schedule(
+  CaptureInput,
+  HandleFlowAndIntents,
+  Game.Schedule.applyDeferred(),
+  Game.Schedule.applyStateTransitions(),
+  AdvanceTime,
+  Game.Schedule.applyStateTransitions(),
+);
 
 export interface MakeSimulationOptions {
   readonly debug?: Debug.Enabled;
+  readonly seed?: number;
+  readonly controls?: InputCapture.SourceOf<ReturnType<typeof makeControls>>;
+  readonly audio?: AudioService;
 }
 
 export function makeSimulation(options: MakeSimulationOptions = {}) {
+  const startTime = Clock.start(STEP);
+  const initialCampaign = createInitialCampaignState(DEFAULT_TUNING, DEFAULT_FRONTIER);
+  const initialTrain = createInitialTrainState(
+    DEFAULT_TUNING,
+    DEFAULT_FRONTIER,
+    initialCampaign.selectedLegId,
+    initialCampaign.upgrades,
+    startTime,
+  );
+  const controls = options.controls ?? makeScriptedControls();
+  const audio = options.audio ?? createNoopAudioService();
+
   const made = Game.Runtime.make({
-    services: Game.Runtime.services(),
+    services: Game.Runtime.services(
+      Game.Runtime.service(ControlsInput, controls),
+      Game.Runtime.service(AudioServiceDesc, audio),
+    ),
     resources: {
-      Time: Clock.start(STEP),
-      TickCount: 0,
+      Time: startTime,
+      Rng: Random.seed(options.seed ?? 0x4a511e01),
+      Tuning: DEFAULT_TUNING,
+      Frontier: DEFAULT_FRONTIER,
+      CampaignState: initialCampaign,
+      TrainState: initialTrain,
+      StationOccupancy: createEmptyOccupancy(),
+      Settings: { muted: false, reducedMotion: false },
+      PointerAim: createIdlePointerAim(),
+      Input: makeIdleInput(),
     },
+    machines: Game.Runtime.machines(Game.Runtime.machine(GameFlow, { _tag: 'Title' })),
     saves: Snapshot.migrations(SAVE_FINGERPRINT),
     debug: options.debug,
   });
+
   if (!made.ok) {
-    throw new Error('Failed to create Brought ECS runtime');
+    throw new Error('Failed to create Ashline ECS runtime');
   }
   return made.value;
 }
