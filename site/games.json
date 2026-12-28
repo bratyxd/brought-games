@@ -1,7 +1,31 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T08:54:49.889Z",
+  "updatedAt": "2026-12-28T11:00:58.349Z",
   "games": [
+    {
+      "slug": "emberkeep",
+      "title": "Emberkeep",
+      "description": "Top-down medieval pixel-art action-RPG. Explore Hearthglen and the Ashen Woods, claim the Crypt Key, forge blade and armor upgrades, parry undead foes, and slay the Dark Warden.",
+      "tags": [
+        "2d",
+        "rpg",
+        "action-rpg",
+        "medieval",
+        "pixel-art",
+        "webgpu"
+      ],
+      "controls": "WASD/Arrows Move · Space/Click Slash · Shift/Right-Click Shield/Parry · Q Dash · E Interact · F Potion · P Pause · R Restart",
+      "playPath": "games/emberkeep/",
+      "sourcePath": "games/emberkeep",
+      "cover": "games/emberkeep/cover.png",
+      "engineVersion": "0.1.0",
+      "rendererPreference": [
+        "webgpu",
+        "webgl"
+      ],
+      "addedAt": "2026-12-28T11:00:58.349Z",
+      "updatedAt": "2026-12-28T11:00:58.349Z"
+    },
     {
       "slug": "gilded-stakes",
       "title": "Gilded Stakes",
