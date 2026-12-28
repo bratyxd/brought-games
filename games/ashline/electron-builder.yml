@@ -1,0 +1,27 @@
+appId: com.brought.ashline
+productName: "Ashline"
+directories:
+  output: release
+asar: true
+files:
+  - dist-web/**/*
+  - brought.config.json
+  - package.json
+  - "!src/**/*"
+  - "!tests/**/*"
+  - "!.agents/**/*"
+  - "!node_modules/**/*"
+  - node_modules/brought/package.json
+  - node_modules/brought/dist/electron/**/*
+win:
+  target:
+    - nsis
+    - zip
+mac:
+  target:
+    - dmg
+    - zip
+linux:
+  target:
+    - AppImage
+    - tar.gz

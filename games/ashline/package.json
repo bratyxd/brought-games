@@ -1,0 +1,46 @@
+{
+  "name": "ashline",
+  "version": "0.1.0",
+  "description": "Ashline — deterministic ECS game powered by Brought",
+  "private": true,
+  "type": "module",
+  "main": "node_modules/brought/dist/electron/main.js",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "brought dev",
+    "dev:desktop": "brought dev --desktop",
+    "build": "brought build",
+    "build:desktop": "brought build --desktop",
+    "build:desktop:unpack": "brought build --desktop --unpack",
+    "sync-skills": "brought sync-skills",
+    "doctor": "brought doctor",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware",
+    "lint:ritmo": "ritmo-devtools lint src/lint.ts",
+    "test": "vitest run",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run lint:ritmo && pnpm run test"
+  },
+  "dependencies": {
+    "@typeonce/ritmo": "0.30.0",
+    "@typeonce/ritmo-browser": "0.30.0",
+    "brought": "file:../../../../engines/brought",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@typeonce/oxlint-plugin-ritmo": "0.30.0",
+    "@typeonce/ritmo-devtools": "0.30.0",
+    "@types/node": "24.19.5",
+    "@types/web": "0.0.369",
+    "@vitest/browser-playwright": "5.1.2",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

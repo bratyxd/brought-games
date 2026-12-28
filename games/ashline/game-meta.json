@@ -1,0 +1,16 @@
+{
+  "slug": "ashline",
+  "title": "Ashline",
+  "description": "Command an armored frontier steam train and 3 smart AI crew bots across the Ash Wastes. Switch rails, stoke and vent the boiler, fire turrets and salvage harpoons, fight fires, and upgrade at frontier outposts.",
+  "tags": [
+    "2d",
+    "action",
+    "strategy",
+    "management",
+    "steampunk",
+    "train",
+    "webgpu"
+  ],
+  "controls": "WASD/Arrows Move or Operate · E Enter/Use Station · Q Dismount/Drop · Mouse Aim & Click Fire/Rally · 1/2/3 Rally Bots · P Pause · M Mute · V Reduced Motion",
+  "cover": "cover.png"
+}
