@@ -23,7 +23,8 @@
   "overrides": [
     {
       "files": [
-        "src/sim/**"
+        "src/sim/**",
+        "src/data/**"
       ],
       "rules": {
         "ritmo/use-clock-for-time": "error",

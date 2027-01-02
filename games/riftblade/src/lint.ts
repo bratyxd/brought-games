@@ -5,9 +5,19 @@ import {
   Gamepad,
   HostClock,
   Keyboard,
+  Pointer,
   type BroughtGameConfig,
 } from 'brought/core';
-import { createSimulation, keyBindings, makeControls, padBindings } from './sim/index.ts';
+import {
+  CombatFeedbackEvent,
+  HostIntentEvent,
+  SimLogEventDescriptor,
+  createSimulation,
+  keyBindings,
+  makeControls,
+  padBindings,
+  pointerBindings,
+} from './sim/index.ts';
 
 export const lintTarget = async () => {
   const configMod = (await import('../brought.config.json', {
@@ -19,6 +29,7 @@ export const lintTarget = async () => {
     targetFps: config.targetFps,
     controls: makeControls({
       keyboard: Keyboard.scripted(keyBindings, []),
+      pointer: Pointer.scripted(pointerBindings, []),
       gamepad: Gamepad.scripted(padBindings, []),
     }),
     audio: createNoopAudioService(),
@@ -32,5 +43,7 @@ export const lintTarget = async () => {
     runtime: sim.runtime,
     schedules: { setup: sim.setup, update: sim.update },
     describe: { render },
+    hostEvents: [HostIntentEvent],
+    hostReads: [CombatFeedbackEvent, SimLogEventDescriptor],
   };
 };

@@ -1,9 +1,23 @@
-import { BrowserHostClock, BrowserTickSource, Debug, FixedLoop, Gamepad, Inspector, Keyboard, Result, Snapshot, defineGameConfig, type BroughtGameConfig } from 'brought/core';
-import { createGameAudio } from './view/audio.ts';
+import {
+  BrowserHostClock,
+  BrowserTickSource,
+  Debug,
+  Events,
+  FixedLoop,
+  Gamepad,
+  Inspector,
+  Keyboard,
+  Pointer,
+  Result,
+  Snapshot,
+  defineGameConfig,
+  type BroughtGameConfig,
+} from 'brought/core';
 import {
   createBroughtLogger,
   createConsoleSink,
   createDesktopIpcSink,
+  drainSimLogEvents,
   exportDiagnosticBundle,
   formatDiagnosticSummaryText,
   installGlobalErrorCapture,
@@ -12,12 +26,33 @@ import {
 import { createAutoSaveStore, createUnifiedSaveSystem } from 'brought/save';
 import gameConfigJson from '../brought.config.json';
 import {
-  Audio, bindGame, ControlsInput, createGameClock, createGameSystems,
-  createInitialResources, createSaveMigrations, keyBindings, makeControls, padBindings,
+  Audio,
+  ControlsInput,
+  SimLogEventDescriptor,
+  bindGame,
+  createGameClock,
+  createGameSystems,
+  createInitialResources,
+  createSaveMigrations,
+  keyBindings,
+  makeControls,
+  padBindings,
+  pointerBindings,
 } from './sim/index.ts';
+import { createGameAudio } from './view/audio.ts';
 import { Nodes3D, RenderClock, createGameView, createRenderSchedule } from './view/index.ts';
 
 let activeCleanup: (() => void) | null = null;
+
+function formatUnknownError(value: unknown): string {
+  if (value instanceof Error) return value.message;
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return 'Unknown error';
+  }
+}
 
 async function bootstrap(): Promise<void> {
   const container = document.getElementById('app');
@@ -47,9 +82,9 @@ async function bootstrap(): Promise<void> {
     createBackupByDefault: config.save?.backupOnWrite ?? true,
   });
 
-  const clock = createGameClock(config.targetFps);
-  const Game = bindGame(clock);
-  const { setup, update, InspectViewState } = createGameSystems(Game, clock);
+  const clock = createGameClock();
+  const { Game, GameFlow } = bindGame();
+  const { setup, update, InspectViewState } = createGameSystems(Game, GameFlow);
   const renderSchedule = createRenderSchedule(Game);
 
   const view = await createGameView(container, config);
@@ -57,6 +92,7 @@ async function bootstrap(): Promise<void> {
   const audio = audioBundle.service;
   const controls = makeControls({
     keyboard: Keyboard.actions(window, keyBindings),
+    pointer: Pointer.actions(view.canvas, window, pointerBindings),
     gamepad: Gamepad.actions(window, padBindings),
   });
 
@@ -67,20 +103,22 @@ async function bootstrap(): Promise<void> {
       Game.Runtime.service(RenderClock, view.renderClock),
       Game.Runtime.service(Nodes3D, view.nodes3D),
     ),
-    resources: createInitialResources(clock),
+    resources: createInitialResources(),
+    machines: Game.Runtime.machines(Game.Runtime.machine(GameFlow, { _tag: 'Title' })),
     saves: createSaveMigrations(),
     debug: import.meta.env.DEV ? Debug.enable({ hostClock: BrowserHostClock.make(window) }) : undefined,
   });
   if (!made.ok) {
-    logger.fatal("Failed to create Brought ECS runtime");
-    throw new Error("Failed to create Brought ECS runtime");
+    logger.fatal('Failed to create Brought ECS runtime');
+    throw new Error('Failed to create Brought ECS runtime');
   }
   const runtime = made.value;
+  const simLogReader = Events.reader(runtime, SimLogEventDescriptor);
 
   const initialized = runtime.tick(setup);
   if (!initialized.ok) {
-    logger.fatal("Failed to run setup schedule");
-    throw new Error("Failed to run setup schedule");
+    logger.fatal('Failed to run setup schedule');
+    throw new Error('Failed to run setup schedule');
   }
 
   logger.info('Game booted', {
@@ -121,11 +159,15 @@ async function bootstrap(): Promise<void> {
       __broughtExportDiagnostics?: typeof exportPlayerFeedbackBundle;
     }
   ).__broughtExportDiagnostics = exportPlayerFeedbackBundle;
+
   const renderFrame = (alpha: number): void => {
     view.prepareFrame(alpha);
     const rendered = runtime.tick(renderSchedule);
-    if (!rendered.ok) logger.error("Render schedule failed", { error: String(rendered.error) });
-    view.present(Inspector.run(runtime, InspectViewState).ticks);
+    if (!rendered.ok) {
+      logger.error('Render schedule failed', { error: formatUnknownError(rendered.error) });
+    }
+    drainSimLogEvents(simLogReader, logger.child('sim'));
+    view.present(Inspector.run(runtime, InspectViewState));
   };
   renderFrame(0);
 
@@ -138,16 +180,15 @@ async function bootstrap(): Promise<void> {
     update: () => (paused ? Result.success(undefined) : runtime.tick(update)),
     render: (frame) => renderFrame(frame.alpha),
     onFailure: (failure) => {
-      logger.error("Simulation tick failed", { error: String(failure) });
+      logger.error('Simulation tick failed', { error: formatUnknownError(failure) });
     },
   });
   if (!started.ok) {
-    logger.fatal("Failed to start Brought fixed-step loop");
-    throw new Error("Failed to start Brought fixed-step loop");
+    logger.fatal('Failed to start Brought fixed-step loop');
+    throw new Error('Failed to start Brought fixed-step loop');
   }
   const loop = started.value;
 
-  // Pause & reset accumulator cleanly on Steam Alt-Tab/Overlay, Electron hide, or Web tab switch.
   const pauseLoop = (): void => {
     paused = true;
     audio.pauseAll();
@@ -172,6 +213,7 @@ async function bootstrap(): Promise<void> {
     window.removeEventListener('pagehide', pauseLoop);
     window.removeEventListener('beforeunload', cleanup);
     loop.stop();
+    simLogReader.close();
     controls.dispose();
     audioBundle.dispose();
     view.dispose();

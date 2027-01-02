@@ -1,0 +1,15 @@
+{
+  "slug": "riftblade",
+  "title": "Riftblade",
+  "description": "Stylized 3D Action RPG across the sunlit ruins of the Sunken Citadel. Chain directional 3-hit combos, hurl your tethered Spectral Riftblade to Warp-Strike or Recall-Rip through shields, trigger Chrono-Break perfect dodges, claim Rune Shrine relics, and slay the Rift Warden.",
+  "tags": [
+    "3d",
+    "action-rpg",
+    "rpg",
+    "combat",
+    "stylized",
+    "webgpu"
+  ],
+  "controls": "WASD / Left Stick Move · Mouse / Right Stick Aim · LMB / J / X Attack (Hold: Cleave) · RMB / K / RB Throw & Recall-Rip · Q / L / LB Warp-Strike · Space / A Dash · F / Y Flask · E / B Shrine · P / Start Pause · R Restart",
+  "cover": "cover.png"
+}
