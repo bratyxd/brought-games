@@ -558,10 +558,9 @@ export function createRiftbladeHud(options: {
     return entry;
   };
 
-  // Shrine contextual interact prompt
+  // Shrine contextual interact prompt (tracked ONLY while active so WorldLabelLayer never unhides it)
   const shrinePromptContainer = new PIXI.Container();
   shrinePromptContainer.eventMode = 'none';
-  shrinePromptContainer.visible = false;
   const shrinePromptBg = new PIXI.Graphics();
   shrinePromptBg.roundRect(-124, -16, 248, 30, 6).fill({ color: 0x0b1222, alpha: 0.9 }).stroke({
     color: 0x38f2ff,
@@ -576,7 +575,7 @@ export function createRiftbladeHud(options: {
   shrinePromptContainer.addChild(shrinePromptBg, shrinePromptText);
 
   let shrinePromptPos = { x: 0, y: 3.3, z: 0 };
-  worldBarsLayer.track('shrine_prompt', shrinePromptContainer, () => shrinePromptPos);
+  let shrinePromptTracked = false;
 
   // ── 7. Modal Backdrop, Anchor & FocusManager ────────────────────────────
   const modalScrim = new PIXI.Graphics({ label: 'modal_scrim' });
@@ -1035,13 +1034,13 @@ export function createRiftbladeHud(options: {
     modalScrim.clear().rect(0, 0, viewportW, viewportH).fill({ color: 0x050a14, alpha: 0.58 });
     modalScrim.hitArea = new PIXI.Rectangle(0, 0, viewportW, viewportH);
 
-    // Title modal
+    // Title modal (positioned slightly above center so Hero stands unobstructed in sunlit foreground)
     const titleMetrics = titleStack.layout();
     const titleW = Math.min(viewportW - 32, Math.max(430, titleMetrics.width));
-    const titleH = Math.min(viewportH - 32, Math.max(312, titleMetrics.height + 6));
+    const titleH = Math.min(viewportH - 32, Math.max(296, titleMetrics.height + 6));
     titleModal.resize(titleW, titleH);
     titleStack.position.set((titleW - titleMetrics.width) * 0.5, (titleH - titleMetrics.height) * 0.5);
-    centerPanel(titleModal);
+    titleModal.position.set(-titleW * 0.5, -titleH * 0.62);
 
     // Shrine choice modal (fits cleanly inside 800x600!)
     const shrineW = Math.min(viewportW - 24, compact ? 736 : 820);
@@ -1379,18 +1378,22 @@ export function createRiftbladeHud(options: {
           }
         }
 
-        // Contextual Shrine Interact Prompt
+        // Contextual Shrine Interact Prompt (track/untrack cleanly so WorldLabelLayer never leaves it visible)
+        let showShrinePrompt = false;
         if (snapshot.shrinePromptZone !== null) {
           const activeShrine = snapshot.shrines.find((s) => s.zone === snapshot.shrinePromptZone);
           if (activeShrine) {
             shrinePromptPos = { x: activeShrine.x, y: 3.35, z: activeShrine.z };
             shrinePromptText.text = `[${pInteract}] COMMUNE WITH RUNE SHRINE`;
-            shrinePromptContainer.visible = true;
-          } else {
-            shrinePromptContainer.visible = false;
+            showShrinePrompt = true;
           }
-        } else {
-          shrinePromptContainer.visible = false;
+        }
+        if (showShrinePrompt && !shrinePromptTracked) {
+          worldBarsLayer.track('shrine_prompt', shrinePromptContainer, () => shrinePromptPos);
+          shrinePromptTracked = true;
+        } else if (!showShrinePrompt && shrinePromptTracked) {
+          worldBarsLayer.untrack('shrine_prompt', false);
+          shrinePromptTracked = false;
         }
 
         worldBarsLayer.update(view3d);
@@ -1498,6 +1501,9 @@ export function createRiftbladeHud(options: {
       unsubResize();
       unsubAccess();
       worldBarsLayer.clear(true);
+      if (!shrinePromptContainer.destroyed) {
+        shrinePromptContainer.destroy({ children: true });
+      }
       enemyBars.clear();
       hudRoot.removeFromParent();
       hudRoot.destroy({ children: true });

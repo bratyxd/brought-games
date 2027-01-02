@@ -583,21 +583,21 @@ export function createCitadelScene(options: {
   const cameraRig = createChaseCamera3D({
     camera: view3d.camera,
     targetOffset: { x: 0, y: 1.0, z: 0 },
-    distance: 14.5,
+    distance: 14.4,
     minDistance: 10.5,
     maxDistance: 18.5,
     yaw: 0,
-    pitch: 0.84,
-    minPitch: 0.55,
+    pitch: 0.46,
+    minPitch: 0.35,
     maxPitch: 1.15,
     positionDamping: 8.5,
     lookDamping: 11.5,
     traumaDecay: 2.2,
     shakeMaxOffset: 0.42,
     shakeScale: accessibility.getState().effectiveShakeScale,
-    initialTarget: { x: spawn.x, y: spawn.y, z: spawn.z - 2.0 },
+    initialTarget: { x: spawn.x, y: spawn.y + 1.8, z: spawn.z - 2.5 },
   });
-  cameraRig.cutTo({ x: spawn.x, y: spawn.y, z: spawn.z - 2.0 });
+  cameraRig.cutTo({ x: spawn.x, y: spawn.y + 1.8, z: spawn.z - 2.5 });
 
   const unsubAccessibility = accessibility.onChange((state) => {
     cameraRig.setShakeScale(state.effectiveShakeScale);
@@ -662,11 +662,11 @@ export function createCitadelScene(options: {
       const hz = heroVisualPos?.z ?? snapshot.hero.z;
 
       if (snapshot.flow === 'Title') {
-        // Scenic elevated sunlit overview over the Hero & Sunlit Causeway
-        const gentleYaw = reducedMotion ? 0 : Math.sin(elapsedSec * 0.22) * 0.14;
-        cameraRig.setAngles(gentleYaw, 0.72);
-        cameraRig.setDistance(13.2);
-        cameraRig.setTarget({ x: hx, y: hy + 0.4, z: hz - 2.6 });
+        // Panoramic sunlit framing showing full Hero in foreground, Citadel ruins, Arch Gates & warm sky horizon
+        const gentleYaw = reducedMotion ? 0 : Math.sin(elapsedSec * 0.22) * 0.12;
+        cameraRig.setAngles(gentleYaw, 0.46);
+        cameraRig.setDistance(14.4);
+        cameraRig.setTarget({ x: hx, y: hy + 1.8, z: hz - 2.5 });
       } else {
         cameraRig.setAngles(0, snapshot.boss.active ? 0.86 : 0.84);
         cameraRig.setDistance(snapshot.boss.active ? 16.0 : 14.5);
