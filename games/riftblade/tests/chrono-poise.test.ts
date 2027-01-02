@@ -64,6 +64,8 @@ function spawnEnemyWithState(
     readonly hp?: number;
     readonly poise?: number;
     readonly stateTag?: 'Idle' | 'Windup';
+    readonly phaseUnits?: number;
+    readonly phaseTargetUnits?: number;
     readonly withTelegraph?: boolean;
   },
 ) {
@@ -106,8 +108,8 @@ function spawnEnemyWithState(
               homeZ: opts.z,
               facingYaw: 0,
               attackPattern: 0,
-              phaseUnits: 0,
-              phaseTargetUnits: 90,
+              phaseUnits: opts.phaseUnits ?? 0,
+              phaseTargetUnits: opts.phaseTargetUnits ?? 90,
               cooldownUnits: 0,
               hitHeroThisSwing: false,
               targetX: 0,
@@ -258,6 +260,8 @@ describe('Feature 4 — Perfect-Dodge Chrono-Break, Poise Break & Rift Execution
       archetype: 'stalker',
       hp: 300,
       stateTag: 'Windup',
+      phaseUnits: 120,
+      phaseTargetUnits: 180,
       withTelegraph: true,
     });
 
@@ -295,16 +299,27 @@ describe('Feature 4 — Perfect-Dodge Chrono-Break, Poise Break & Rift Execution
     const unitsDuringChrono = readEnemyPhaseUnits(sim) - unitsBeforeChrono;
     expect(unitsDuringChrono).toBe(10 * GAME_TUNING.chrono.enemyTimeUnitsChrono);
 
-    // Wait for Chrono-Break (2.7s = 162 ticks) to expire, then verify normal 3 units/tick cadence.
+    // Compare against an identical sim WITHOUT Chrono-Break over 10 ticks -> exact 1:3 ratio!
+    const normalSim = makeSim([]);
+    spawnEnemyWithState(normalSim, {
+      x: 0,
+      z: 5.5,
+      archetype: 'stalker',
+      hp: 300,
+      stateTag: 'Windup',
+      phaseUnits: 120,
+      phaseTargetUnits: 180,
+      withTelegraph: true,
+    });
+    const unitsBeforeNormal = readEnemyPhaseUnits(normalSim);
+    expect(stepFixedTicks(normalSim.runtime, normalSim.update, 10).ok).toBe(true);
+    const unitsDuringNormal = readEnemyPhaseUnits(normalSim) - unitsBeforeNormal;
+    expect(unitsDuringNormal).toBe(10 * GAME_TUNING.chrono.enemyTimeUnitsNormal);
+    expect(unitsDuringNormal).toBe(unitsDuringChrono * 3);
+
+    // Wait for Chrono-Break (2.7s = 162 ticks) to expire cleanly.
     expect(stepFixedTicks(sim.runtime, sim.update, 160).ok).toBe(true);
     expect(Inspector.run(sim.runtime, sim.InspectViewState).chrono.active).toBe(false);
-
-    const unitsBeforeNormal = readEnemyPhaseUnits(sim);
-    expect(stepFixedTicks(sim.runtime, sim.update, 10).ok).toBe(true);
-    const unitsDuringNormal = readEnemyPhaseUnits(sim) - unitsBeforeNormal;
-    expect(unitsDuringNormal).toBe(10 * GAME_TUNING.chrono.enemyTimeUnitsNormal);
-    // Exact deterministic 1:3 ratio!
-    expect(unitsDuringNormal).toBe(unitsDuringChrono * 3);
 
     // Determinism across independent runs.
     const sharedUpdate = makeSim([]).update;
@@ -323,6 +338,8 @@ describe('Feature 4 — Perfect-Dodge Chrono-Break, Poise Break & Rift Execution
           archetype: 'stalker',
           hp: 300,
           stateTag: 'Windup',
+          phaseUnits: 120,
+          phaseTargetUnits: 180,
           withTelegraph: true,
         });
         return s.runtime;

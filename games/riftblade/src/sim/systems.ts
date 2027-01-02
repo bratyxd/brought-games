@@ -31,6 +31,7 @@ import {
   resolveSoftAimDirection,
   type SoftAimCandidate,
 } from './combat.ts';
+import { createEnemySystems } from './enemies.ts';
 import {
   CombatFeedbackEvent,
   HostIntentEvent,
@@ -2893,85 +2894,7 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
     },
   );
 
-  const StepEnemiesAndBoss = Game.System(
-    'Game/StepEnemiesAndBoss',
-    {
-      resources: {
-        time: Game.System.readResource(gameClock.Time),
-        tuning: Game.System.readResource(Tuning),
-        director: Game.System.readResource(Director),
-      },
-      queries: {
-        enemies: Game.Query({
-          selection: {
-            enemy: Game.Query.write(Enemy),
-            state: Game.Query.write(EnemyState),
-            poise: Game.Query.write(Poise),
-          },
-        }),
-      },
-      when: [isPlaying],
-    },
-    ({ resources, queries }) => {
-      const time = resources.time.get();
-      const dt = time.dt;
-      const tuning = resources.tuning.get();
-      const director = resources.director.get();
-      const chronoActive =
-        director.chronoUntil !== null && !Clock.reached(time, director.chronoUntil);
-      const unitStep = chronoActive
-        ? tuning.chrono.enemyTimeUnitsChrono
-        : tuning.chrono.enemyTimeUnitsNormal;
-
-      queries.enemies.eachById((batch, idx) => {
-        const st = batch.state.get(idx);
-        if (st._tag === 'Dead') return;
-
-        const curPoise = batch.poise[idx]!;
-        if (st._tag === 'Staggered') {
-          if (Clock.reached(time, st.endAt)) {
-            const recRes = batch.state.transition(idx, { from: 'Staggered', to: 'Chase' });
-            if (recRes.ok) {
-              batch.poise[idx] = {
-                poise: curPoise.maxPoise,
-                maxPoise: curPoise.maxPoise,
-                staggeredUntil: null,
-                regenAfter: null,
-              };
-            }
-          }
-          return;
-        }
-
-        // Delayed Poise regeneration after poise regen delay expires.
-        if (
-          curPoise.poise < curPoise.maxPoise &&
-          curPoise.regenAfter !== null &&
-          Clock.reached(time, curPoise.regenAfter)
-        ) {
-          const nextPoise = Math.min(
-            curPoise.maxPoise,
-            curPoise.poise + tuning.poise.regenPerSec * dt,
-          );
-          batch.poise[idx] = {
-            poise: nextPoise,
-            maxPoise: curPoise.maxPoise,
-            staggeredUntil: null,
-            regenAfter: nextPoise >= curPoise.maxPoise ? null : curPoise.regenAfter,
-          };
-        }
-
-        // Deterministic integer phaseUnits cadence (1 during Chrono-Break vs 3 normally).
-        const curEnemy = batch.enemy[idx]!;
-        if (st._tag === 'Windup' || st._tag === 'Active' || st._tag === 'Recovery') {
-          batch.enemy[idx] = {
-            ...curEnemy,
-            phaseUnits: curEnemy.phaseUnits + unitStep,
-          };
-        }
-      });
-    },
-  );
+  const { StepZoneAndBossDirector, StepEnemiesAndBoss } = createEnemySystems(Game, GameFlow);
 
   const StepProjectilesAndShards = Game.System(
     'Game/StepProjectilesAndShards',
@@ -3710,6 +3633,7 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
     SnapshotPrevTransform3D,
     StepHeroControlAndCombat,
     StepRiftblade,
+    StepZoneAndBossDirector,
     StepEnemiesAndBoss,
     StepProjectilesAndShards,
     Game.Schedule.applyDeferred(),

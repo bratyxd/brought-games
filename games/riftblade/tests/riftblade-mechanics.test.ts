@@ -184,8 +184,9 @@ describe('Feature 3 — Signature Spectral Riftblade (Throw, Tether, Recall-Rip,
     configureHero(sim, { hp: 60, aether: 50, runes: ['siphon_tether', 'twin_echo'] });
 
     // Place two enemies along North throw corridor (hero spawns at (0, 7.5), blade plants around z = -4.7).
+    // Caster stays at preferred range (~-1..-4) right next to the planted anchor so Twin Echo detonates cleanly on it!
     spawnEnemy(sim, 0, 2.5, 'sentinel', 400); // Sentinel facing South (+Z) towards Hero — rupture bypasses shield!
-    spawnEnemy(sim, 0, -3.2, 'stalker', 400); // Near plant anchor so even after pull, Twin Echo detonates on it!
+    spawnEnemy(sim, 0, -4.5, 'caster', 400); // Caster maintains range near anchor -> Twin Echo detonates on it!
 
     const feedback = Events.reader(sim.runtime, CombatFeedbackEvent);
     let planted = false;
@@ -213,7 +214,7 @@ describe('Feature 3 — Signature Spectral Riftblade (Throw, Tether, Recall-Rip,
     expect(plantedView.blade.tetheredCount).toBe(2);
     expect(plantedView.enemies.every((e) => e.tethered)).toBe(true);
     const sentinelZBeforeRip = plantedView.enemies.find((e) => e.archetype === 'sentinel')!.z;
-    const stalkerHpBeforeRip = plantedView.enemies.find((e) => e.archetype === 'stalker')!.hp;
+    const casterHpBeforeRip = plantedView.enemies.find((e) => e.archetype === 'caster')!.hp;
     const hpBeforeRip = plantedView.hero.hp;
 
     // Step through Recall-Rip (frame 35..57) -> blade arrives (22 ticks at 34m/s), ruptures both tethered enemies, pulls Sentinel toward hero, heals via siphon_tether.
@@ -226,14 +227,14 @@ describe('Feature 3 — Signature Spectral Riftblade (Throw, Tether, Recall-Rip,
     expect(afterRipView.enemies.find((e) => e.archetype === 'sentinel')!.z).toBeGreaterThan(
       sentinelZBeforeRip,
     );
-    const stalkerHpAfterRip = afterRipView.enemies.find((e) => e.archetype === 'stalker')!.hp;
-    expect(stalkerHpAfterRip).toBeLessThan(stalkerHpBeforeRip);
+    const casterHpAfterRip = afterRipView.enemies.find((e) => e.archetype === 'caster')!.hp;
+    expect(casterHpAfterRip).toBeLessThan(casterHpBeforeRip);
 
-    // Advance another 30 ticks (~0.5s) -> Twin Echo detonates at anchor (-3.3.. -4.0) damaging nearby stalker!
+    // Advance another 30 ticks (~0.5s) -> Twin Echo detonates at anchor (-4.7) damaging nearby caster!
     expect(stepFixedTicks(sim.runtime, sim.update, 30, { onTick: drain }).ok).toBe(true);
     const afterEchoView = Inspector.run(sim.runtime, sim.InspectViewState);
-    const stalkerHpAfterEcho = afterEchoView.enemies.find((e) => e.archetype === 'stalker')!.hp;
-    expect(stalkerHpAfterEcho).toBeLessThan(stalkerHpAfterRip);
+    const casterHpAfterEcho = afterEchoView.enemies.find((e) => e.archetype === 'caster')!.hp;
+    expect(casterHpAfterEcho).toBeLessThan(casterHpAfterRip);
     expect(ruptureEvents).toBeGreaterThanOrEqual(2);
 
     // Snapshot round-trip while blade is planted + determinism across full sequence.
@@ -249,7 +250,7 @@ describe('Feature 3 — Signature Spectral Riftblade (Throw, Tether, Recall-Rip,
         const s = makeSim(timeline);
         configureHero(s, { hp: 60, aether: 50, runes: ['siphon_tether', 'twin_echo'] });
         spawnEnemy(s, 0, 2.5, 'sentinel', 400);
-        spawnEnemy(s, 0, -2.5, 'stalker', 400);
+        spawnEnemy(s, 0, -4.5, 'caster', 400);
         return s.runtime;
       },
       ticks: 90,
