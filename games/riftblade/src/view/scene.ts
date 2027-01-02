@@ -34,6 +34,52 @@ interface BrazierFlameEntry {
   readonly phase: number;
 }
 
+function createSunkenBasinWaterTexture(): PIXI.Texture {
+  if (typeof document === 'undefined') {
+    return PIXI.Texture.WHITE;
+  }
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return PIXI.Texture.WHITE;
+
+  // Stylized sunlit Aegean azure-teal water base
+  ctx.fillStyle = '#247f9e';
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft layered sunlit caustic bands and shimmering teal ripples
+  const bandColors = ['rgba(86, 198, 219, 0.22)', 'rgba(154, 232, 242, 0.16)', 'rgba(20, 96, 128, 0.24)'];
+  for (let row = 0; row < 12; row++) {
+    const y = (row / 12) * size;
+    ctx.fillStyle = bandColors[row % bandColors.length]!;
+    for (let col = 0; col < 4; col++) {
+      const x = ((col * 64 + (row % 2) * 32) % size) - 18;
+      ctx.beginPath();
+      ctx.ellipse(x + 28, y + 10, 34, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Crisp subtle stylized wave highlights
+  ctx.strokeStyle = 'rgba(218, 248, 255, 0.25)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 8; i++) {
+    const y = 16 + i * 32;
+    const x = (i * 53) % (size - 40);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 18, y - 4, x + 36, y);
+    ctx.stroke();
+  }
+
+  const tex = PIXI.Texture.from(canvas);
+  tex.source.style.addressMode = 'repeat';
+  tex.source.style.update();
+  return tex;
+}
+
 export function createCitadelScene(options: {
   readonly renderer: BroughtRenderer3D;
   readonly assets: RiftbladeAssets;
@@ -55,10 +101,10 @@ export function createCitadelScene(options: {
       start: { x: 0, y: 0 },
       end: { x: 0, y: h },
       colorStops: [
-        { offset: 0, color: 0x5692cf },
-        { offset: 0.42, color: 0x9ec7e8 },
-        { offset: 0.78, color: 0xf1d9b5 },
-        { offset: 1, color: 0xdfbe92 },
+        { offset: 0, color: 0x3f80c5 },
+        { offset: 0.36, color: 0x7cb7e0 },
+        { offset: 0.72, color: 0xbddce8 },
+        { offset: 1, color: 0xe6d6bc },
       ],
       textureSpace: 'global',
     });
@@ -69,19 +115,19 @@ export function createCitadelScene(options: {
 
   // Configure sunlit atmospheric fog & environment fill on View3D
   view3d.toneMapping = 'aces';
-  view3d.exposure = 1.06;
+  view3d.exposure = 1.08;
   view3d.shadowQuality = 'medium';
   view3d.shadowFilter = 'pcf';
   view3d.environment = {
     skyColor: 0xcbe4ff,
-    groundColor: 0x8f714a,
-    intensity: 0.85,
+    groundColor: 0x7d7258,
+    intensity: 0.88,
   };
   view3d.fog = {
     type: 'linear',
-    color: 0xe8d5b8,
-    near: 38,
-    far: 112,
+    color: 0xbad9e6,
+    near: 42,
+    far: 136,
   };
   view3d.camera.fov = 46;
   view3d.camera.near = 0.25;
@@ -129,9 +175,31 @@ export function createCitadelScene(options: {
 
   const plinthMat = trackMat(
     new PIXI3D.Material3D({
-      baseColor: 0x9d8667,
-      roughness: 0.92,
+      baseColor: 0x9d8464,
+      roughness: 0.9,
       metallic: 0.04,
+    }),
+  );
+  const terraceTopMat = trackMat(
+    new PIXI3D.Material3D({
+      baseColor: 0xc7b18f,
+      roughness: 0.86,
+      metallic: 0.05,
+    }),
+  );
+  const waterlineMat = trackMat(
+    new PIXI3D.Material3D({
+      baseColor: 0x4b6a72,
+      roughness: 0.78,
+      metallic: 0.08,
+    }),
+  );
+  const foamRingMat = trackMat(
+    new PIXI3D.FlatMaterial({
+      baseColor: 0xc6f3fa,
+      alphaMode: 'blend',
+      alpha: 0.34,
+      fog: true,
     }),
   );
   const curbMat = trackMat(
@@ -184,25 +252,41 @@ export function createCitadelScene(options: {
       }),
     );
 
-  // Subtle sunlit sea-of-clouds / lower basin floor far below the sunken citadel
-  const basinGeo = trackGeo(new PIXI3D.PlaneGeometry({ width: 220, height: 260 }));
+  // Stylized sunlit azure-teal sunken basin water/mist floor ~4.2m below the elevated causeways
+  const basinWaterTexture = createSunkenBasinWaterTexture();
+  const basinGeo = trackGeo(new PIXI3D.PlaneGeometry({ width: 320, height: 340 }));
   const basinMat = trackMat(
     new PIXI3D.Material3D({
-      baseColor: 0xd9bf98,
-      roughness: 1,
-      metallic: 0,
+      baseColor: 0x5cc4dc,
+      baseColorTexture: basinWaterTexture,
+      uvTransform: new PIXI.Matrix().scale(26, 28),
+      roughness: 0.28,
+      metallic: 0.12,
     }),
   );
   const basinMesh = new PIXI3D.Mesh3D({
     geometry: basinGeo,
     material: basinMat,
-    position: { x: 0, y: -5.8, z: -38 },
+    position: { x: 0, y: -4.2, z: -42 },
     rotation: { x: -Math.PI / 2, y: 0, z: 0 },
     castShadow: false,
-    receiveShadow: false,
-    label: 'citadel_basin',
+    receiveShadow: true,
+    label: 'citadel_sunken_basin',
   });
   environmentRoot.addChild(basinMesh);
+
+  // Reusable architectural buttress & waterline trim blocks
+  const buttressGeo = trackGeo(new PIXI3D.CubeGeometry({ width: 1.5, height: 4.5, depth: 1.5 }));
+  const addButtress = (x: number, z: number): void => {
+    const rib = new PIXI3D.Mesh3D({
+      geometry: buttressGeo,
+      material: plinthMat,
+      position: { x, y: -2.28, z },
+      castShadow: false,
+      receiveShadow: true,
+    });
+    environmentRoot.addChild(rib);
+  };
 
   // Helper to build a raised stone curb rail
   const curbGeoUnit = trackGeo(new PIXI3D.CubeGeometry({ width: 1, height: 0.34, depth: 1 }));
@@ -246,19 +330,66 @@ export function createCitadelScene(options: {
     });
     environmentRoot.addChild(floor);
 
-    // Supporting sandstone cliff plinth underneath courtyard
+    // Elevated sandstone stepped terrace plinth & skirt walls descending into the azure basin
+    // 1. Upper overhanging cornice / terrace shelf (also anchors perimeter trees/walls solidly)
+    const upperTerraceGeo = trackGeo(
+      new PIXI3D.CubeGeometry({ width: width + 8.6, height: 0.95, depth: depth + 5.2 }),
+    );
+    const upperTerrace = new PIXI3D.Mesh3D({
+      geometry: upperTerraceGeo,
+      material: terraceTopMat,
+      position: { x: cx, y: -0.52, z: cz },
+      castShadow: false,
+      receiveShadow: true,
+      label: `terrace_ledge_${zone.id}`,
+    });
+    environmentRoot.addChild(upperTerrace);
+
+    // 2. Main stone skirt masonry descending into the sunken basin
     const plinthGeo = trackGeo(
-      new PIXI3D.CubeGeometry({ width: width + 2.2, height: 5.8, depth: depth + 2.2 }),
+      new PIXI3D.CubeGeometry({ width: width + 7.4, height: 3.7, depth: depth + 4.4 }),
     );
     const plinth = new PIXI3D.Mesh3D({
       geometry: plinthGeo,
       material: plinthMat,
-      position: { x: cx, y: -2.93, z: cz },
+      position: { x: cx, y: -2.65, z: cz },
       castShadow: false,
       receiveShadow: true,
       label: `plinth_${zone.id}`,
     });
     environmentRoot.addChild(plinth);
+
+    // 3. Weathered wet-stone waterline base & pale turquoise foam edge
+    const waterlineGeo = trackGeo(
+      new PIXI3D.CubeGeometry({ width: width + 8.2, height: 0.72, depth: depth + 5.0 }),
+    );
+    const waterline = new PIXI3D.Mesh3D({
+      geometry: waterlineGeo,
+      material: waterlineMat,
+      position: { x: cx, y: -4.15, z: cz },
+      castShadow: false,
+      receiveShadow: false,
+    });
+    environmentRoot.addChild(waterline);
+
+    const foamGeo = trackGeo(
+      new PIXI3D.PlaneGeometry({ width: width + 9.4, height: depth + 6.2 }),
+    );
+    const foam = new PIXI3D.Mesh3D({
+      geometry: foamGeo,
+      material: foamRingMat,
+      position: { x: cx, y: -4.16, z: cz },
+      rotation: { x: -Math.PI / 2, y: 0, z: 0 },
+      castShadow: false,
+      receiveShadow: false,
+    });
+    environmentRoot.addChild(foam);
+
+    // 4. Vertical stone buttress ribs flanking west & east terrace faces
+    for (let bz = zone.minZ + 2.0; bz <= zone.maxZ - 2.0; bz += 6.2) {
+      addButtress(zone.minX - 4.15, bz);
+      addButtress(zone.maxX + 4.15, bz);
+    }
 
     // Inlaid bronze + arcane mosaic arena rings at center of each courtyard
     const outerRadius = zone.id === 'sanctum' ? 6.8 : zone.id === 'cloister' ? 5.2 : 4.2;
@@ -378,15 +509,41 @@ export function createCitadelScene(options: {
     });
     environmentRoot.addChild(bridgeFloor);
 
-    const viaductGeo = trackGeo(new PIXI3D.CubeGeometry({ width: width + 0.8, height: 4.5, depth: depth + 0.6 }));
-    const viaduct = new PIXI3D.Mesh3D({
-      geometry: viaductGeo,
-      material: plinthMat,
-      position: { x: cx, y: -2.28, z: cz },
+    // Elevated bridge deck skirt + twin sandstone bridge piers descending into the azure basin
+    const bridgeDeckSkirtGeo = trackGeo(
+      new PIXI3D.CubeGeometry({ width: width + 1.4, height: 1.05, depth: depth + 0.8 }),
+    );
+    const bridgeDeckSkirt = new PIXI3D.Mesh3D({
+      geometry: bridgeDeckSkirtGeo,
+      material: terraceTopMat,
+      position: { x: cx, y: -0.55, z: cz },
       castShadow: false,
       receiveShadow: true,
     });
-    environmentRoot.addChild(viaduct);
+    environmentRoot.addChild(bridgeDeckSkirt);
+
+    const pierGeo = trackGeo(
+      new PIXI3D.CubeGeometry({ width: width + 0.6, height: 3.8, depth: 2.2 }),
+    );
+    const pier = new PIXI3D.Mesh3D({
+      geometry: pierGeo,
+      material: plinthMat,
+      position: { x: cx, y: -2.6, z: cz },
+      castShadow: false,
+      receiveShadow: true,
+    });
+    environmentRoot.addChild(pier);
+
+    const pierFoamGeo = trackGeo(new PIXI3D.PlaneGeometry({ width: width + 2.2, height: 3.6 }));
+    const pierFoam = new PIXI3D.Mesh3D({
+      geometry: pierFoamGeo,
+      material: foamRingMat,
+      position: { x: cx, y: -4.16, z: cz },
+      rotation: { x: -Math.PI / 2, y: 0, z: 0 },
+      castShadow: false,
+      receiveShadow: false,
+    });
+    environmentRoot.addChild(pierFoam);
 
     // Bridge side stone curbs
     addCurb(bridge.minX - 0.35, cz, 0.55, depth + 0.4);
@@ -554,6 +711,92 @@ export function createCitadelScene(options: {
     );
   }
 
+  // ── 7b. Distant Elevated Sunken-Basin Terrace Islands, Ruin Columns & Rocks ─
+  const islandSpecs: readonly {
+    readonly x: number;
+    readonly z: number;
+    readonly w: number;
+    readonly d: number;
+    readonly topY: number;
+    readonly columnKind: 'pillar_ruin' | 'pillar_broken';
+    readonly hasCypress: boolean;
+  }[] = [
+    { x: -23.5, z: -2.0, w: 7.5, d: 9.0, topY: -2.2, columnKind: 'pillar_ruin', hasCypress: true },
+    { x: 23.5, z: -1.5, w: 7.5, d: 8.5, topY: -2.1, columnKind: 'pillar_broken', hasCypress: true },
+    { x: -22.5, z: -18.5, w: 6.5, d: 7.0, topY: -2.5, columnKind: 'pillar_broken', hasCypress: false },
+    { x: 22.5, z: -18.0, w: 6.5, d: 7.0, topY: -2.4, columnKind: 'pillar_ruin', hasCypress: true },
+    { x: -26.0, z: -36.0, w: 8.0, d: 10.0, topY: -2.0, columnKind: 'pillar_ruin', hasCypress: true },
+    { x: 26.0, z: -35.5, w: 8.0, d: 10.0, topY: -2.0, columnKind: 'pillar_ruin', hasCypress: true },
+    { x: -25.0, z: -53.5, w: 6.8, d: 7.5, topY: -2.3, columnKind: 'pillar_broken', hasCypress: false },
+    { x: 25.0, z: -53.0, w: 6.8, d: 7.5, topY: -2.3, columnKind: 'pillar_broken', hasCypress: true },
+    { x: -29.0, z: -72.0, w: 8.5, d: 11.0, topY: -1.8, columnKind: 'pillar_ruin', hasCypress: true },
+    { x: 29.0, z: -72.0, w: 8.5, d: 11.0, topY: -1.8, columnKind: 'pillar_ruin', hasCypress: true },
+    { x: -16.0, z: -94.0, w: 9.0, d: 7.5, topY: -1.6, columnKind: 'pillar_ruin', hasCypress: true },
+    { x: 16.0, z: -94.0, w: 9.0, d: 7.5, topY: -1.6, columnKind: 'pillar_ruin', hasCypress: true },
+  ];
+
+  for (let i = 0; i < islandSpecs.length; i++) {
+    const isl = islandSpecs[i]!;
+    const h = isl.topY - -4.4;
+    const islandPlinthGeo = trackGeo(new PIXI3D.CubeGeometry({ width: isl.w, height: h, depth: isl.d }));
+    const islandPlinth = new PIXI3D.Mesh3D({
+      geometry: islandPlinthGeo,
+      material: plinthMat,
+      position: { x: isl.x, y: -4.4 + h * 0.5, z: isl.z },
+      castShadow: false,
+      receiveShadow: true,
+    });
+    const capGeo = trackGeo(new PIXI3D.CubeGeometry({ width: isl.w + 0.6, height: 0.42, depth: isl.d + 0.6 }));
+    const cap = new PIXI3D.Mesh3D({
+      geometry: capGeo,
+      material: terraceTopMat,
+      position: { x: isl.x, y: isl.topY - 0.15, z: isl.z },
+      castShadow: false,
+      receiveShadow: true,
+    });
+    const islFoamGeo = trackGeo(new PIXI3D.PlaneGeometry({ width: isl.w + 1.8, height: isl.d + 1.8 }));
+    const islFoam = new PIXI3D.Mesh3D({
+      geometry: islFoamGeo,
+      material: foamRingMat,
+      position: { x: isl.x, y: -4.16, z: isl.z },
+      rotation: { x: -Math.PI / 2, y: 0, z: 0 },
+      castShadow: false,
+      receiveShadow: false,
+    });
+    environmentRoot.addChild(islandPlinth, cap, islFoam);
+
+    // Ruin column & boulder cluster crowning each outer sunken-basin terrace island
+    environmentRoot.addChild(
+      assets.createStaticProp(isl.columnKind, {
+        position: { x: isl.x - (isl.x > 0 ? 1.0 : -1.0), y: isl.topY, z: isl.z - 0.8 },
+        rotationY: i * 0.9,
+        scale: 1.25,
+        castShadow: true,
+        receiveShadow: true,
+      }),
+    );
+    environmentRoot.addChild(
+      assets.createStaticProp('rock_cluster', {
+        position: { x: isl.x + (isl.x > 0 ? 1.3 : -1.3), y: isl.topY - 0.1, z: isl.z + 1.5 },
+        rotationY: i * 1.4,
+        scale: 1.4,
+        castShadow: true,
+        receiveShadow: true,
+      }),
+    );
+    if (isl.hasCypress) {
+      environmentRoot.addChild(
+        assets.createStaticProp(i % 3 === 0 ? 'tree_canopy' : 'tree_cypress', {
+          position: { x: isl.x + (isl.x > 0 ? 1.6 : -1.6), y: isl.topY, z: isl.z - 1.8 },
+          rotationY: i * 1.1,
+          scale: 1.3,
+          castShadow: true,
+          receiveShadow: true,
+        }),
+      );
+    }
+  }
+
   // ── 8. Subtle Ground Aim Reticle (Mouse Aim Mode) ───────────────────────
   const reticleGeo = trackGeo(
     new PIXI3D.TorusGeometry({ radius: 0.42, tube: 0.045, radialSegments: 8, tubularSegments: 24 }),
@@ -582,22 +825,22 @@ export function createCitadelScene(options: {
   const spawn = arena.playerSpawn;
   const cameraRig = createChaseCamera3D({
     camera: view3d.camera,
-    targetOffset: { x: 0, y: 1.0, z: 0 },
-    distance: 14.4,
+    targetOffset: { x: 0, y: 1.1, z: 0 },
+    distance: 14.6,
     minDistance: 10.5,
-    maxDistance: 18.5,
+    maxDistance: 19.5,
     yaw: 0,
-    pitch: 0.46,
-    minPitch: 0.35,
+    pitch: 0.42,
+    minPitch: 0.34,
     maxPitch: 1.15,
     positionDamping: 8.5,
     lookDamping: 11.5,
     traumaDecay: 2.2,
     shakeMaxOffset: 0.42,
     shakeScale: accessibility.getState().effectiveShakeScale,
-    initialTarget: { x: spawn.x, y: spawn.y + 1.8, z: spawn.z - 2.5 },
+    initialTarget: { x: spawn.x, y: spawn.y + 1.85, z: spawn.z - 2.6 },
   });
-  cameraRig.cutTo({ x: spawn.x, y: spawn.y + 1.8, z: spawn.z - 2.5 });
+  cameraRig.cutTo({ x: spawn.x, y: spawn.y + 1.85, z: spawn.z - 2.6 });
 
   const unsubAccessibility = accessibility.onChange((state) => {
     cameraRig.setShakeScale(state.effectiveShakeScale);
@@ -662,16 +905,16 @@ export function createCitadelScene(options: {
       const hz = heroVisualPos?.z ?? snapshot.hero.z;
 
       if (snapshot.flow === 'Title') {
-        // Panoramic sunlit framing showing full Hero in foreground, Citadel ruins, Arch Gates & warm sky horizon
+        // Panoramic sunlit framing showing full Hero, elevated Citadel causeways, azure basin & warm sky
         const gentleYaw = reducedMotion ? 0 : Math.sin(elapsedSec * 0.22) * 0.12;
-        cameraRig.setAngles(gentleYaw, 0.46);
-        cameraRig.setDistance(14.4);
-        cameraRig.setTarget({ x: hx, y: hy + 1.8, z: hz - 2.5 });
+        cameraRig.setAngles(gentleYaw, 0.42);
+        cameraRig.setDistance(14.6);
+        cameraRig.setTarget({ x: hx, y: hy + 1.85, z: hz - 2.6 });
       } else {
-        cameraRig.setAngles(0, snapshot.boss.active ? 0.86 : 0.84);
-        cameraRig.setDistance(snapshot.boss.active ? 16.0 : 14.5);
-        // Subtle northward anticipation in boss arena so Boss + telegraphs stay clearly framed
-        const lookLeadZ = snapshot.boss.active ? -1.4 : -0.6;
+        // Heroic ~41° chase camera showing rich 3D character/ruin silhouettes + crisp ground telegraphs
+        cameraRig.setAngles(0, snapshot.boss.active ? 0.74 : 0.72);
+        cameraRig.setDistance(snapshot.boss.active ? 16.4 : 15.0);
+        const lookLeadZ = snapshot.boss.active ? -1.8 : -1.1;
         cameraRig.setTarget({ x: hx, y: hy, z: hz + lookLeadZ });
       }
 
@@ -746,6 +989,9 @@ export function createCitadelScene(options: {
       }
       for (const mat of ownedMaterials) {
         mat.destroy();
+      }
+      if (basinWaterTexture !== PIXI.Texture.WHITE) {
+        basinWaterTexture.destroy(true);
       }
     },
   };
