@@ -1,7 +1,31 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T14:05:14.435Z",
+  "updatedAt": "2027-01-02T09:20:34.945Z",
   "games": [
+    {
+      "slug": "riftblade",
+      "title": "Riftblade",
+      "description": "Stylized 3D Action RPG across the sunlit ruins of the Sunken Citadel. Chain directional 3-hit combos, hurl your tethered Spectral Riftblade to Warp-Strike or Recall-Rip through shields, trigger Chrono-Break perfect dodges, claim Rune Shrine relics, and slay the Rift Warden.",
+      "tags": [
+        "3d",
+        "action-rpg",
+        "rpg",
+        "combat",
+        "stylized",
+        "webgpu"
+      ],
+      "controls": "WASD / Left Stick Move · Mouse / Right Stick Aim · LMB / J / X Attack (Hold: Cleave) · RMB / K / RB Throw & Recall-Rip · Q / L / LB Warp-Strike · Space / A Dash · F / Y Flask · E / B Shrine · P / Start Pause · R Restart",
+      "playPath": "games/riftblade/",
+      "sourcePath": "games/riftblade",
+      "cover": "games/riftblade/cover.png",
+      "engineVersion": "0.3.0",
+      "rendererPreference": [
+        "webgpu",
+        "webgl"
+      ],
+      "addedAt": "2027-01-02T09:20:34.945Z",
+      "updatedAt": "2027-01-02T09:20:34.945Z"
+    },
     {
       "slug": "ashline",
       "title": "Ashline",
