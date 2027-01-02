@@ -56,6 +56,7 @@ import {
   Poise,
   Projectile,
   Renderable3D,
+  RiftEcho,
   RiftTetherMark,
   Riftblade,
   RiftbladeState,
@@ -417,6 +418,13 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             transform: Game.Query.write(transform3D.Transform),
           },
         }),
+        blades: Game.Query({
+          selection: {
+            blade: Game.Query.write(Riftblade),
+            state: Game.Query.write(RiftbladeState),
+            transform: Game.Query.read(transform3D.Transform),
+          },
+        }),
         enemies: Game.Query({
           selection: {
             enemy: Game.Query.write(Enemy),
@@ -585,8 +593,43 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             nextComboResetAt = null;
           }
           let nextChronoCritReady = curHero.chronoCritReady;
+          let nextWarpCooldownUntil = curHero.warpCooldownUntil;
+          if (nextWarpCooldownUntil !== null && Clock.reached(time, nextWarpCooldownUntil)) {
+            nextWarpCooldownUntil = null;
+          }
           let nextFlaskCharges = curProg.flaskCharges;
           let nextFlaskProgress = curProg.flaskProgress;
+
+          // Read Riftblade anchor state once for Warp-Strike eligibility & landing stow.
+          let bladeTag: 'Stowed' | 'Flying' | 'Planted' | 'Recalling' = 'Stowed';
+          let bladeAnchorX = curTf.position.x;
+          let bladeAnchorZ = curTf.position.z;
+          for (const { count: bCount, state: bState, transform: bTf } of queries.blades.each()) {
+            if (bCount > 0) {
+              bladeTag = bState.get(0)._tag;
+              bladeAnchorX = bTf[0]!.position.x;
+              bladeAnchorZ = bTf[0]!.position.z;
+              break;
+            }
+          }
+
+          const stowPlantedBlade = (): boolean => {
+            let wasPlanted = false;
+            for (const { count: bCount, blade: bComp, state: bState } of queries.blades.each()) {
+              if (bCount > 0) {
+                const st = bState.get(0);
+                if (st._tag === 'Planted') {
+                  const stowRes = bState.transition(0, { from: 'Planted', to: 'Stowed' });
+                  if (stowRes.ok) {
+                    wasPlanted = true;
+                    bComp[0] = { spinAngle: 0, tetheredCount: 0, hitEntityIds: [] };
+                  }
+                }
+                break;
+              }
+            }
+            return wasPlanted;
+          };
 
           // Resolve desired facing yaw from mouse aim, gamepad right stick, or move vector.
           let facingYaw = curHero.facingYaw;
@@ -658,16 +701,416 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             return true;
           };
 
-          // 1. Complete expired Dashing / Hitstun states.
+          // 1. Complete expired Dashing / Hitstun / WarpStriking states.
+          let warpLandPos: { readonly x: number; readonly z: number } | null = null;
           if (curCombat._tag === 'Dashing' && Clock.reached(time, curCombat.endAt)) {
             const endRes = combat.transition(i, { from: 'Dashing', to: 'Idle' });
             if (!endRes.ok) continue;
           } else if (curCombat._tag === 'Hitstun' && Clock.reached(time, curCombat.endAt)) {
             const endRes = combat.transition(i, { from: 'Hitstun', to: 'Idle' });
             if (!endRes.ok) continue;
+          } else if (curCombat._tag === 'WarpStriking' && Clock.reached(time, curCombat.endAt)) {
+            const fromX = curCombat.fromX;
+            const fromZ = curCombat.fromZ;
+            const landedPos = resolveArenaMovement(
+              curCombat.targetX,
+              curCombat.targetZ,
+              curCol.radius,
+              tuning.arena,
+              openGates,
+              pillars,
+              pillarHash,
+            );
+            warpLandPos = { x: landedPos.x, z: landedPos.z };
+            const wasPlantedWarp = stowPlantedBlade();
+            const endWarpRes = combat.transition(i, { from: 'WarpStriking', to: 'Idle' });
+            if (endWarpRes.ok && !curCombat.landed) {
+              const hasShatterstep = hasRune(curProg.runes, 'shatterstep');
+              const novaRadius = wasPlantedWarp
+                ? tuning.riftblade.warpNovaRadius *
+                  (hasShatterstep ? tuning.runes.shatterstep.novaRadiusMult : 1)
+                : 2.2;
+              const novaDmg = wasPlantedWarp
+                ? curHero.attackPower * tuning.riftblade.warpNovaDamageMult
+                : curHero.attackPower * tuning.riftblade.lungeDamageMult;
+              const novaPoise = wasPlantedWarp
+                ? tuning.riftblade.warpNovaPoise *
+                  (hasShatterstep ? tuning.runes.shatterstep.novaPoiseMult : 1)
+                : tuning.riftblade.lungePoise;
+              const isChronoCrit = nextChronoCritReady;
+
+              events.feedback.emit({
+                _tag: 'WarpStrikeNova',
+                fromX,
+                fromZ,
+                toX: landedPos.x,
+                toZ: landedPos.z,
+                radius: novaRadius,
+              });
+              events.sfx.emit({
+                cue: 'warp_strike',
+                position: { x: landedPos.x, y: curTf.position.y, z: landedPos.z },
+              });
+
+              let warpHitAny = false;
+              const warpExecWaves: Array<{
+                readonly originId: number;
+                readonly x: number;
+                readonly z: number;
+                readonly damage: number;
+              }> = [];
+
+              queries.enemies.eachById((eBatch, eIdx) => {
+                const eId = eBatch.entities[eIdx]! as number;
+                const eState = eBatch.state.get(eIdx);
+                if (eState._tag === 'Dead') return;
+                const eTf = eBatch.transform[eIdx]!;
+                const eCol = eBatch.collider[eIdx]!;
+                const dx = eTf.position.x - landedPos.x;
+                const dz = eTf.position.z - landedPos.z;
+                const hitR = novaRadius + eCol.radius;
+                if (dx * dx + dz * dz > hitR * hitR) return;
+
+                warpHitAny = true;
+                const eData = eBatch.enemy[eIdx]!;
+                const eHealth = eBatch.health[eIdx]!;
+                const ePoise = eBatch.poise[eIdx]!;
+                const isStaggered = eState._tag === 'Staggered';
+
+                const hit = calculateEnemyHit({
+                  baseDamage: novaDmg,
+                  basePoise: novaPoise,
+                  attackerX: landedPos.x,
+                  attackerZ: landedPos.z,
+                  enemyX: eTf.position.x,
+                  enemyZ: eTf.position.z,
+                  enemyFacingYaw: eData.facingYaw,
+                  archetype: eData.archetype,
+                  isStaggered,
+                  isChronoCrit,
+                  canExecute: true,
+                  bypassShield: wasPlantedWarp,
+                  runes: curProg.runes,
+                  tuning,
+                });
+
+                const nextHp = Math.max(0, eHealth.hp - hit.damage);
+                eBatch.health[eIdx] = { hp: nextHp, maxHp: eHealth.maxHp };
+                eBatch.enemy[eIdx] = {
+                  ...eData,
+                  hitFlashUntil: deadlineAfter(time, tuning.juice.hitFlashDurationSec),
+                };
+
+                const dirNow = resources.director.get();
+                let nextKills = dirNow.kills;
+                let nextPoiseBreaks = dirNow.poiseBreaks;
+                let nextExecutions = dirNow.executions;
+
+                events.feedback.emit({
+                  _tag: 'DamageDealt',
+                  targetId: eId,
+                  x: eTf.position.x,
+                  y: eTf.position.y + eCol.height * 0.65,
+                  z: eTf.position.z,
+                  amount: hit.damage,
+                  isCrit: hit.isCrit,
+                  isRupture: false,
+                  isExecute: hit.isExecute,
+                  isShieldBlocked: hit.isShieldBlocked,
+                });
+                events.sfx.emit({
+                  cue: hit.isShieldBlocked ? 'hit_shield' : 'hit_enemy',
+                  position: { x: eTf.position.x, y: eTf.position.y, z: eTf.position.z },
+                });
+
+                if (hit.isExecute) {
+                  nextExecutions += 1;
+                  nextAether = Math.min(curHero.maxAether, nextAether + tuning.poise.executeAetherGain);
+                  nextFlaskProgress += tuning.progression.flaskProgressPerExecute;
+                  while (
+                    nextFlaskProgress >= tuning.progression.flaskProgressThreshold &&
+                    nextFlaskCharges < curProg.maxFlaskCharges
+                  ) {
+                    nextFlaskProgress -= tuning.progression.flaskProgressThreshold;
+                    nextFlaskCharges += 1;
+                  }
+                  events.feedback.emit({
+                    _tag: 'RiftExecute',
+                    targetId: eId,
+                    x: eTf.position.x,
+                    z: eTf.position.z,
+                    radius: tuning.poise.executeShockwaveRadius,
+                  });
+                  events.sfx.emit({
+                    cue: 'rift_execute',
+                    position: { x: eTf.position.x, y: eTf.position.y, z: eTf.position.z },
+                  });
+                  warpExecWaves.push({
+                    originId: eId,
+                    x: eTf.position.x,
+                    z: eTf.position.z,
+                    damage: Math.max(
+                      1,
+                      Math.round(curHero.attackPower * tuning.poise.executeShockwaveDamageMult),
+                    ),
+                  });
+                }
+
+                if (nextHp <= 0) {
+                  const deadRes = eBatch.state.transition(eIdx, {
+                    from: eState._tag,
+                    to: 'Dead',
+                    data: { diedAtStep: time.step },
+                  });
+                  if (deadRes.ok) {
+                    cancelTelegraphsOwnedBy(eId);
+                    nextKills += 1;
+                    nextFlaskProgress += tuning.progression.flaskProgressPerKill;
+                    while (
+                      nextFlaskProgress >= tuning.progression.flaskProgressThreshold &&
+                      nextFlaskCharges < curProg.maxFlaskCharges
+                    ) {
+                      nextFlaskProgress -= tuning.progression.flaskProgressThreshold;
+                      nextFlaskCharges += 1;
+                    }
+                    events.feedback.emit({
+                      _tag: 'EnemyDied',
+                      entityId: eId,
+                      archetype: eData.archetype,
+                      x: eTf.position.x,
+                      z: eTf.position.z,
+                    });
+                    events.sfx.emit({
+                      cue: eData.archetype === 'boss' ? 'boss_defeat' : 'enemy_death',
+                      position: { x: eTf.position.x, y: eTf.position.y, z: eTf.position.z },
+                    });
+                    const shardTf = {
+                      position: { x: eTf.position.x, y: 0.45, z: eTf.position.z },
+                      rotation: QUAT_IDENTITY,
+                      scale: { x: 1, y: 1, z: 1 },
+                    };
+                    commands.spawn(
+                      Game.Command.spawn(
+                        [
+                          XpShard,
+                          {
+                            xpValue: tuning.enemies[eData.archetype].xpValue,
+                            createdAtStep: time.step,
+                          },
+                        ],
+                        [Renderable3D, { kind: 'xp_shard', variant: 0 }],
+                        [transform3D.Transform, shardTf],
+                        [transform3D.PreviousTransform, shardTf],
+                      ),
+                    );
+                  }
+                } else if (hit.isExecute) {
+                  const recRes = eBatch.state.transition(eIdx, { from: 'Staggered', to: 'Chase' });
+                  if (recRes.ok) {
+                    eBatch.poise[eIdx] = {
+                      poise: ePoise.maxPoise,
+                      maxPoise: ePoise.maxPoise,
+                      staggeredUntil: null,
+                      regenAfter: null,
+                    };
+                  }
+                } else if (!isStaggered && hit.poiseDamage > 0) {
+                  const nextPoise = Math.max(0, ePoise.poise - hit.poiseDamage);
+                  if (nextPoise <= 0) {
+                    const staggerEnd = deadlineAfter(time, tuning.poise.staggerDurationSec);
+                    const stagRes = eBatch.state.transition(eIdx, {
+                      from: eState._tag,
+                      to: 'Staggered',
+                      data: { endAt: staggerEnd },
+                    });
+                    if (stagRes.ok) {
+                      cancelTelegraphsOwnedBy(eId);
+                      nextPoiseBreaks += 1;
+                      eBatch.poise[eIdx] = {
+                        poise: 0,
+                        maxPoise: ePoise.maxPoise,
+                        staggeredUntil: staggerEnd,
+                        regenAfter: staggerEnd,
+                      };
+                      events.feedback.emit({
+                        _tag: 'PoiseBreak',
+                        targetId: eId,
+                        archetype: eData.archetype,
+                        x: eTf.position.x,
+                        z: eTf.position.z,
+                      });
+                      events.sfx.emit({
+                        cue: 'poise_break',
+                        position: { x: eTf.position.x, y: eTf.position.y, z: eTf.position.z },
+                      });
+                    }
+                  } else {
+                    eBatch.poise[eIdx] = {
+                      poise: nextPoise,
+                      maxPoise: ePoise.maxPoise,
+                      staggeredUntil: ePoise.staggeredUntil,
+                      regenAfter: deadlineAfter(time, tuning.poise.regenDelaySec),
+                    };
+                  }
+                }
+
+                resources.director.set({
+                  ...dirNow,
+                  kills: nextKills,
+                  poiseBreaks: nextPoiseBreaks,
+                  executions: nextExecutions,
+                  damageDealt: dirNow.damageDealt + hit.damage,
+                });
+              });
+
+              for (let w = 0; w < warpExecWaves.length; w++) {
+                const wave = warpExecWaves[w]!;
+                const rSq =
+                  tuning.poise.executeShockwaveRadius * tuning.poise.executeShockwaveRadius;
+                queries.enemies.eachById((eBatch, eIdx) => {
+                  const eId = eBatch.entities[eIdx]! as number;
+                  if (eId === wave.originId) return;
+                  const eState = eBatch.state.get(eIdx);
+                  if (eState._tag === 'Dead') return;
+                  const eTf = eBatch.transform[eIdx]!;
+                  const dx = eTf.position.x - wave.x;
+                  const dz = eTf.position.z - wave.z;
+                  if (dx * dx + dz * dz > rSq) return;
+                  const eHealth = eBatch.health[eIdx]!;
+                  const eData = eBatch.enemy[eIdx]!;
+                  const nextHp = Math.max(0, eHealth.hp - wave.damage);
+                  eBatch.health[eIdx] = { hp: nextHp, maxHp: eHealth.maxHp };
+                  const dirNow = resources.director.get();
+                  let nextKills = dirNow.kills;
+                  events.feedback.emit({
+                    _tag: 'DamageDealt',
+                    targetId: eId,
+                    x: eTf.position.x,
+                    y: eTf.position.y + 1.1,
+                    z: eTf.position.z,
+                    amount: wave.damage,
+                    isCrit: false,
+                    isRupture: false,
+                    isExecute: true,
+                    isShieldBlocked: false,
+                  });
+                  if (nextHp <= 0) {
+                    const deadRes = eBatch.state.transition(eIdx, {
+                      from: eState._tag,
+                      to: 'Dead',
+                      data: { diedAtStep: time.step },
+                    });
+                    if (deadRes.ok) {
+                      cancelTelegraphsOwnedBy(eId);
+                      nextKills += 1;
+                      events.feedback.emit({
+                        _tag: 'EnemyDied',
+                        entityId: eId,
+                        archetype: eData.archetype,
+                        x: eTf.position.x,
+                        z: eTf.position.z,
+                      });
+                    }
+                  }
+                  resources.director.set({
+                    ...dirNow,
+                    kills: nextKills,
+                    damageDealt: dirNow.damageDealt + wave.damage,
+                  });
+                });
+              }
+
+              if (warpHitAny && isChronoCrit) {
+                nextChronoCritReady = false;
+              }
+            }
           }
 
           let activeCombat = combat.get(i);
+
+          // 1b. Initiate Warp-Strike (blink to Planted Riftblade or Stowed forward lunge).
+          if (
+            input.actions.warpStrike.pressed &&
+            nextWarpCooldownUntil === null &&
+            (bladeTag === 'Planted' || bladeTag === 'Stowed') &&
+            (activeCombat._tag === 'Idle' ||
+              activeCombat._tag === 'Charging' ||
+              activeCombat._tag === 'Attacking' ||
+              activeCombat._tag === 'Dashing')
+          ) {
+            let targetX = bladeAnchorX;
+            let targetZ = bladeAnchorZ;
+            if (bladeTag === 'Stowed') {
+              const baseDirX = Ops.sin(facingYaw);
+              const baseDirZ = Ops.cos(facingYaw);
+              const aimed = resolveSoftAimDirection(
+                curTf.position.x,
+                curTf.position.z,
+                baseDirX,
+                baseDirZ,
+                livingEnemyCandidates,
+                tuning.hero.softAimRange,
+                tuning.hero.softAimConeCos,
+              );
+              facingYaw = aimed.yaw;
+              const rawDestX = curTf.position.x + aimed.dirX * tuning.riftblade.lungeDistance;
+              const rawDestZ = curTf.position.z + aimed.dirZ * tuning.riftblade.lungeDistance;
+              const sweptLunge = sweepSegmentAgainstArena(
+                curTf.position.x,
+                curTf.position.z,
+                rawDestX,
+                rawDestZ,
+                curCol.radius,
+                tuning.arena,
+                openGates,
+                pillars,
+                pillarHash,
+              );
+              targetX = sweptLunge.x;
+              targetZ = sweptLunge.z;
+            } else {
+              const safeAnchor = resolveArenaMovement(
+                bladeAnchorX,
+                bladeAnchorZ,
+                curCol.radius,
+                tuning.arena,
+                openGates,
+                pillars,
+                pillarHash,
+              );
+              targetX = safeAnchor.x;
+              targetZ = safeAnchor.z;
+              const look = normalizeDirXZ(
+                targetX - curTf.position.x,
+                targetZ - curTf.position.z,
+                facingYaw,
+              );
+              facingYaw = look.yaw;
+            }
+
+            const warpEnd = deadlineAfter(time, tuning.riftblade.warpDurationSec);
+            const warpRes = combat.transition(i, {
+              from: activeCombat._tag,
+              to: 'WarpStriking',
+              data: {
+                endAt: warpEnd,
+                fromX: curTf.position.x,
+                fromZ: curTf.position.z,
+                targetX,
+                targetZ,
+                landed: false,
+              },
+            });
+            if (warpRes.ok) {
+              activeCombat = combat.get(i);
+              nextWarpCooldownUntil = deadlineAfter(time, tuning.riftblade.warpCooldownSec);
+              const warpIFrame = deadlineAfter(time, tuning.riftblade.warpDurationSec + 0.08);
+              if (nextInvulnUntil === null || (warpIFrame as number) > (nextInvulnUntil as number)) {
+                nextInvulnUntil = warpIFrame;
+              }
+              nextDodgeCoyote = CoyoteWindow.refresh(nextDodgeCoyote, true, time, coyoteGrace);
+            }
+          }
 
           // 2. Priority dash cancel from buffered dash input.
           if (
@@ -1212,7 +1655,12 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
               ? tuning.runes.chrono_edge.moveSpeedMult
               : 1;
 
-          if (activeCombat._tag === 'Dashing') {
+          if (activeCombat._tag === 'WarpStriking') {
+            const remSteps = Math.max(1, Clock.remaining(time, activeCombat.endAt));
+            const remSec = remSteps / gameClock.hz;
+            vx = (activeCombat.targetX - curTf.position.x) / remSec;
+            vz = (activeCombat.targetZ - curTf.position.z) / remSec;
+          } else if (activeCombat._tag === 'Dashing') {
             vx = activeCombat.dirX * tuning.hero.dashSpeed;
             vz = activeCombat.dirZ * tuning.hero.dashSpeed;
           } else if (activeCombat._tag === 'Attacking') {
@@ -1249,8 +1697,8 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
           }
 
           // 5. Integrate position & resolve arena walls, closed gates, and pillars.
-          const candidateX = curTf.position.x + vx * dt;
-          const candidateZ = curTf.position.z + vz * dt;
+          const candidateX = warpLandPos !== null ? warpLandPos.x : curTf.position.x + vx * dt;
+          const candidateZ = warpLandPos !== null ? warpLandPos.z : curTf.position.z + vz * dt;
           const resolved = resolveArenaMovement(
             candidateX,
             candidateZ,
@@ -1260,9 +1708,13 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             pillars,
             pillarHash,
           );
-          if ((resolved.hitWall || resolved.hitPillar) && dt > 0) {
+          if ((resolved.hitWall || resolved.hitPillar) && dt > 0 && warpLandPos === null) {
             vx = (resolved.x - curTf.position.x) / dt;
             vz = (resolved.z - curTf.position.z) / dt;
+          }
+          if (warpLandPos !== null) {
+            vx = 0;
+            vz = 0;
           }
 
           velocity[i] = { vx, vy: 0, vz };
@@ -1274,6 +1726,7 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             dashRechargeAt: nextDashRechargeAt,
             invulnUntil: nextInvulnUntil,
             hyperArmorUntil: nextHyperArmorUntil,
+            warpCooldownUntil: nextWarpCooldownUntil,
             comboStep: nextComboStep,
             comboResetAt: nextComboResetAt,
             attackBuffer: nextAttackBuffer,
@@ -1308,6 +1761,984 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
           if (detectedZone !== latestDirector.currentZone) {
             resources.director.set({ ...latestDirector, currentZone: detectedZone });
             events.feedback.emit({ _tag: 'ZoneEntered', zone: detectedZone });
+          }
+        }
+      }
+    },
+  );
+
+  const StepRiftblade = Game.System(
+    'Game/StepRiftblade',
+    {
+      resources: {
+        time: Game.System.readResource(gameClock.Time),
+        input: Game.System.readResource(Input),
+        tuning: Game.System.readResource(Tuning),
+        director: Game.System.writeResource(Director),
+      },
+      events: {
+        feedback: Game.System.writeEvent(CombatFeedbackEvent),
+        sfx: Game.System.writeEvent(SfxEvent),
+      },
+      commands: Command.allow(
+        Command.spawns(
+          RiftEcho,
+          XpShard,
+          Renderable3D,
+          transform3D.Transform,
+          transform3D.PreviousTransform,
+        ),
+        Command.despawns(RiftEcho, Telegraph),
+      ),
+      queries: {
+        heroes: Game.Query({
+          selection: {
+            hero: Game.Query.write(HeroTag),
+            combat: Game.Query.read(HeroCombatState),
+            progression: Game.Query.write(PlayerProgression),
+            health: Game.Query.write(Health),
+            transform: Game.Query.read(transform3D.Transform),
+          },
+        }),
+        blades: Game.Query({
+          selection: {
+            blade: Game.Query.write(Riftblade),
+            state: Game.Query.write(RiftbladeState),
+            transform: Game.Query.write(transform3D.Transform),
+          },
+        }),
+        echoes: Game.Query({
+          selection: {
+            echo: Game.Query.read(RiftEcho),
+            transform: Game.Query.read(transform3D.Transform),
+          },
+        }),
+        enemies: Game.Query({
+          selection: {
+            enemy: Game.Query.write(Enemy),
+            state: Game.Query.write(EnemyState),
+            health: Game.Query.write(Health),
+            poise: Game.Query.write(Poise),
+            tether: Game.Query.write(RiftTetherMark),
+            collider: Game.Query.read(ColliderCylinder),
+            transform: Game.Query.write(transform3D.Transform),
+          },
+        }),
+        telegraphs: Game.Query({
+          selection: {
+            telegraph: Game.Query.read(Telegraph),
+          },
+        }),
+        gates: Game.Query({
+          selection: {
+            gate: Game.Query.read(ZoneGate),
+          },
+        }),
+        pillars: Game.Query({
+          selection: {
+            obstacle: Game.Query.read(Obstacle),
+            transform: Game.Query.read(transform3D.Transform),
+          },
+        }),
+      },
+      when: [isPlaying],
+    },
+    ({ resources, events, commands, queries }) => {
+      const time = resources.time.get();
+      const dt = time.dt;
+      const input = resources.input.get();
+      const tuning = resources.tuning.get();
+
+      let causewayOpen = false;
+      let cloisterOpen = false;
+      for (const { count, gate } of queries.gates.each()) {
+        for (let i = 0; i < count; i++) {
+          const g = gate[i]!;
+          if (g.zone === 'causeway' && g.open) causewayOpen = true;
+          if (g.zone === 'cloister' && g.open) cloisterOpen = true;
+        }
+      }
+      const openGates: OpenGatesState = { causewayOpen, cloisterOpen };
+
+      const pillars: PillarObstacle[] = [];
+      for (const { count, entities, obstacle, transform } of queries.pillars.each()) {
+        for (let i = 0; i < count; i++) {
+          const ob = obstacle[i]!;
+          const tf = transform[i]!;
+          pillars.push({
+            id: entities[i]! as number,
+            x: tf.position.x,
+            z: tf.position.z,
+            radius: ob.radius,
+          });
+        }
+      }
+      const pillarHash = buildPillarSpatialHash(pillars, 4);
+
+      const livingEnemyCandidates: SoftAimCandidate[] = [];
+      queries.enemies.eachById((batch, idx) => {
+        if (batch.state.get(idx)._tag === 'Dead') return;
+        const tf = batch.transform[idx]!;
+        const col = batch.collider[idx]!;
+        livingEnemyCandidates.push({
+          id: batch.entities[idx]! as number,
+          x: tf.position.x,
+          z: tf.position.z,
+          radius: col.radius,
+        });
+      });
+
+      const cancelTelegraphsOwnedBy = (ownerId: number) => {
+        for (const { count, entities, telegraph } of queries.telegraphs.each()) {
+          for (let t = 0; t < count; t++) {
+            if (telegraph[t]!.ownerEntityId === ownerId) {
+              commands.despawn(entities[t]!);
+            }
+          }
+        }
+      };
+
+      // Extract single hero snapshot & update refs cleanly on write-back.
+      let heroExists = false;
+      let heroX = 0;
+      let heroY = 0;
+      let heroZ = 0;
+      let heroYaw = Math.PI;
+      let heroAction: 'Idle' | 'Charging' | 'Attacking' | 'Dashing' | 'WarpStriking' | 'Hitstun' | 'Dead' = 'Idle';
+      let heroAttackPower = tuning.hero.baseAttackPower;
+      let heroAether = tuning.hero.baseMaxAether;
+      let heroMaxAether = tuning.hero.baseMaxAether;
+      let heroHp = tuning.hero.baseMaxHp;
+      let heroMaxHp = tuning.hero.baseMaxHp;
+      let heroThrowCd: Clock.Deadline<60> | null = null;
+      let heroChronoCritReady = false;
+      let heroRunes: readonly (typeof tuning.runes extends Record<infer K, unknown> ? K : never)[] = [];
+      let heroFlaskCharges = 0;
+      let heroMaxFlaskCharges = tuning.hero.maxFlaskCharges;
+      let heroFlaskProgress = 0;
+
+      for (const { count, hero, combat, progression, health, transform } of queries.heroes.each()) {
+        if (count > 0) {
+          heroExists = true;
+          const h = hero[0]!;
+          const c = combat[0]!;
+          const p = progression[0]!;
+          const hp = health[0]!;
+          const tf = transform[0]!;
+          heroX = tf.position.x;
+          heroY = tf.position.y;
+          heroZ = tf.position.z;
+          heroYaw = h.facingYaw;
+          heroAction = c._tag;
+          heroAttackPower = h.attackPower;
+          heroAether = h.aether;
+          heroMaxAether = h.maxAether;
+          heroHp = hp.hp;
+          heroMaxHp = hp.maxHp;
+          heroThrowCd =
+            h.throwCooldownUntil !== null && Clock.reached(time, h.throwCooldownUntil)
+              ? null
+              : h.throwCooldownUntil;
+          heroChronoCritReady = h.chronoCritReady;
+          heroRunes = p.runes;
+          heroFlaskCharges = p.flaskCharges;
+          heroMaxFlaskCharges = p.maxFlaskCharges;
+          heroFlaskProgress = p.flaskProgress;
+          break;
+        }
+      }
+      if (!heroExists) return;
+
+      const heroModified = {
+        aether: heroAether,
+        hp: heroHp,
+        throwCd: heroThrowCd,
+        chronoCritReady: heroChronoCritReady,
+        flaskCharges: heroFlaskCharges,
+        flaskProgress: heroFlaskProgress,
+        dirty: false,
+      };
+
+      const applyBladeEnemyDamage = (params: {
+        readonly baseDamage: number;
+        readonly basePoise: number;
+        readonly attackerX: number;
+        readonly attackerZ: number;
+        readonly isRupture: boolean;
+        readonly forceCrit: boolean;
+        readonly canExecute: boolean;
+        readonly bypassShield: boolean;
+        readonly applyTether: boolean;
+        readonly pullTowardHero: boolean;
+        readonly eBatch: Parameters<Parameters<typeof queries.enemies.eachById>[0]>[0];
+        readonly eIdx: number;
+      }) => {
+        const { eBatch, eIdx } = params;
+        const eId = eBatch.entities[eIdx]! as number;
+        const eState = eBatch.state.get(eIdx);
+        if (eState._tag === 'Dead') return;
+
+        const eData = eBatch.enemy[eIdx]!;
+        const eHealth = eBatch.health[eIdx]!;
+        const ePoise = eBatch.poise[eIdx]!;
+        const eTether = eBatch.tether[eIdx]!;
+        const eCol = eBatch.collider[eIdx]!;
+        const eTf = eBatch.transform[eIdx]!;
+        const isStaggered = eState._tag === 'Staggered';
+        const useChronoCrit = heroModified.chronoCritReady;
+
+        const hit = calculateEnemyHit({
+          baseDamage: params.baseDamage,
+          basePoise: params.basePoise,
+          attackerX: params.attackerX,
+          attackerZ: params.attackerZ,
+          enemyX: eTf.position.x,
+          enemyZ: eTf.position.z,
+          enemyFacingYaw: eData.facingYaw,
+          archetype: eData.archetype,
+          isStaggered,
+          isChronoCrit: useChronoCrit,
+          canExecute: params.canExecute,
+          bypassShield: params.bypassShield,
+          runes: heroRunes,
+          tuning,
+        });
+
+        if (useChronoCrit) {
+          heroModified.chronoCritReady = false;
+          heroModified.dirty = true;
+        }
+
+        const nextHp = Math.max(0, eHealth.hp - hit.damage);
+        eBatch.health[eIdx] = { hp: nextHp, maxHp: eHealth.maxHp };
+        eBatch.enemy[eIdx] = {
+          ...eData,
+          hitFlashUntil: deadlineAfter(time, tuning.juice.hitFlashDurationSec),
+        };
+
+        if (params.applyTether) {
+          eBatch.tether[eIdx] = {
+            markedUntil: deadlineAfter(time, tuning.riftblade.tetherDurationSec),
+            stacks: eTether.stacks + 1,
+          };
+        } else if (params.isRupture) {
+          eBatch.tether[eIdx] = {
+            markedUntil: null,
+            stacks: 0,
+          };
+        }
+
+        let finalX = eTf.position.x;
+        let finalZ = eTf.position.z;
+        if (params.pullTowardHero && nextHp > 0) {
+          const pullScale = eData.archetype === 'boss' ? 0.35 : 1;
+          const pullDist = tuning.riftblade.recallPullDistance * pullScale;
+          const dx = heroX - eTf.position.x;
+          const dz = heroZ - eTf.position.z;
+          const dist = Math.sqrt(dx * dx + dz * dz);
+          if (dist > 1.2) {
+            const moveDist = Math.min(pullDist, dist - 1.0);
+            const pulled = resolveArenaMovement(
+              eTf.position.x + (dx / dist) * moveDist,
+              eTf.position.z + (dz / dist) * moveDist,
+              eCol.radius,
+              tuning.arena,
+              openGates,
+              pillars,
+              pillarHash,
+            );
+            finalX = pulled.x;
+            finalZ = pulled.z;
+            eBatch.transform[eIdx] = {
+              position: { x: finalX, y: eTf.position.y, z: finalZ },
+              rotation: eTf.rotation,
+              scale: eTf.scale,
+            };
+          }
+        }
+
+        const dirNow = resources.director.get();
+        let nextKills = dirNow.kills;
+        let nextPoiseBreaks = dirNow.poiseBreaks;
+        let nextExecutions = dirNow.executions;
+        let nextRuptures = dirNow.riftRuptures;
+
+        events.feedback.emit({
+          _tag: 'DamageDealt',
+          targetId: eId,
+          x: finalX,
+          y: eTf.position.y + eCol.height * 0.65,
+          z: finalZ,
+          amount: hit.damage,
+          isCrit: hit.isCrit || params.forceCrit,
+          isRupture: params.isRupture,
+          isExecute: hit.isExecute,
+          isShieldBlocked: hit.isShieldBlocked,
+        });
+        events.sfx.emit({
+          cue: params.isRupture
+            ? 'rift_rupture'
+            : hit.isShieldBlocked
+              ? 'hit_shield'
+              : 'hit_enemy',
+          position: { x: finalX, y: eTf.position.y, z: finalZ },
+        });
+
+        if (params.isRupture) {
+          nextRuptures += 1;
+          heroModified.aether = Math.min(
+            heroMaxAether,
+            heroModified.aether + tuning.riftblade.aetherGainPerRupture,
+          );
+          if (hasRune(heroRunes, 'siphon_tether')) {
+            const healAmt = Math.max(
+              1,
+              Math.round(heroMaxHp * tuning.runes.siphon_tether.healPercentPerRupture),
+            );
+            heroModified.hp = Math.min(heroMaxHp, heroModified.hp + healAmt);
+            heroModified.aether = Math.min(
+              heroMaxAether,
+              heroModified.aether + tuning.runes.siphon_tether.bonusAetherPerRupture,
+            );
+          }
+          heroModified.dirty = true;
+        }
+
+        if (hit.isExecute) {
+          nextExecutions += 1;
+          heroModified.aether = Math.min(
+            heroMaxAether,
+            heroModified.aether + tuning.poise.executeAetherGain,
+          );
+          heroModified.flaskProgress += tuning.progression.flaskProgressPerExecute;
+          while (
+            heroModified.flaskProgress >= tuning.progression.flaskProgressThreshold &&
+            heroModified.flaskCharges < heroMaxFlaskCharges
+          ) {
+            heroModified.flaskProgress -= tuning.progression.flaskProgressThreshold;
+            heroModified.flaskCharges += 1;
+          }
+          heroModified.dirty = true;
+          events.feedback.emit({
+            _tag: 'RiftExecute',
+            targetId: eId,
+            x: finalX,
+            z: finalZ,
+            radius: tuning.poise.executeShockwaveRadius,
+          });
+          events.sfx.emit({
+            cue: 'rift_execute',
+            position: { x: finalX, y: eTf.position.y, z: finalZ },
+          });
+        }
+
+        if (nextHp <= 0) {
+          const deadRes = eBatch.state.transition(eIdx, {
+            from: eState._tag,
+            to: 'Dead',
+            data: { diedAtStep: time.step },
+          });
+          if (deadRes.ok) {
+            cancelTelegraphsOwnedBy(eId);
+            nextKills += 1;
+            heroModified.flaskProgress += tuning.progression.flaskProgressPerKill;
+            while (
+              heroModified.flaskProgress >= tuning.progression.flaskProgressThreshold &&
+              heroModified.flaskCharges < heroMaxFlaskCharges
+            ) {
+              heroModified.flaskProgress -= tuning.progression.flaskProgressThreshold;
+              heroModified.flaskCharges += 1;
+            }
+            heroModified.dirty = true;
+            events.feedback.emit({
+              _tag: 'EnemyDied',
+              entityId: eId,
+              archetype: eData.archetype,
+              x: finalX,
+              z: finalZ,
+            });
+            events.sfx.emit({
+              cue: eData.archetype === 'boss' ? 'boss_defeat' : 'enemy_death',
+              position: { x: finalX, y: eTf.position.y, z: finalZ },
+            });
+            const shardTf = {
+              position: { x: finalX, y: 0.45, z: finalZ },
+              rotation: QUAT_IDENTITY,
+              scale: { x: 1, y: 1, z: 1 },
+            };
+            commands.spawn(
+              Game.Command.spawn(
+                [
+                  XpShard,
+                  {
+                    xpValue: tuning.enemies[eData.archetype].xpValue,
+                    createdAtStep: time.step,
+                  },
+                ],
+                [Renderable3D, { kind: 'xp_shard', variant: 0 }],
+                [transform3D.Transform, shardTf],
+                [transform3D.PreviousTransform, shardTf],
+              ),
+            );
+          }
+        } else if (hit.isExecute) {
+          const recRes = eBatch.state.transition(eIdx, { from: 'Staggered', to: 'Chase' });
+          if (recRes.ok) {
+            eBatch.poise[eIdx] = {
+              poise: ePoise.maxPoise,
+              maxPoise: ePoise.maxPoise,
+              staggeredUntil: null,
+              regenAfter: null,
+            };
+          }
+        } else if (!isStaggered && hit.poiseDamage > 0) {
+          const nextPoise = Math.max(0, ePoise.poise - hit.poiseDamage);
+          if (nextPoise <= 0) {
+            const staggerEnd = deadlineAfter(time, tuning.poise.staggerDurationSec);
+            const stagRes = eBatch.state.transition(eIdx, {
+              from: eState._tag,
+              to: 'Staggered',
+              data: { endAt: staggerEnd },
+            });
+            if (stagRes.ok) {
+              cancelTelegraphsOwnedBy(eId);
+              nextPoiseBreaks += 1;
+              eBatch.poise[eIdx] = {
+                poise: 0,
+                maxPoise: ePoise.maxPoise,
+                staggeredUntil: staggerEnd,
+                regenAfter: staggerEnd,
+              };
+              events.feedback.emit({
+                _tag: 'PoiseBreak',
+                targetId: eId,
+                archetype: eData.archetype,
+                x: finalX,
+                z: finalZ,
+              });
+              events.sfx.emit({
+                cue: 'poise_break',
+                position: { x: finalX, y: eTf.position.y, z: finalZ },
+              });
+            }
+          } else {
+            eBatch.poise[eIdx] = {
+              poise: nextPoise,
+              maxPoise: ePoise.maxPoise,
+              staggeredUntil: ePoise.staggeredUntil,
+              regenAfter: deadlineAfter(time, tuning.poise.regenDelaySec),
+            };
+          }
+        }
+
+        resources.director.set({
+          ...dirNow,
+          kills: nextKills,
+          poiseBreaks: nextPoiseBreaks,
+          executions: nextExecutions,
+          riftRuptures: nextRuptures,
+          damageDealt: dirNow.damageDealt + hit.damage,
+        });
+      };
+
+      const countActiveTethers = (): number => {
+        let total = 0;
+        for (const { count, state, tether } of queries.enemies.each()) {
+          for (let i = 0; i < count; i++) {
+            if (state.get(i)._tag === 'Dead') continue;
+            const m = tether[i]!;
+            if (m.markedUntil !== null && !Clock.reached(time, m.markedUntil)) {
+              total += 1;
+            }
+          }
+        }
+        return total;
+      };
+
+      // Step Riftblade state machine.
+      for (const { count, blade, state, transform } of queries.blades.each()) {
+        for (let i = 0; i < count; i++) {
+          const curBlade = blade[i]!;
+          const curState = state.get(i);
+          const curTf = transform[i]!;
+
+          if (curState._tag === 'Stowed') {
+            const canThrow =
+              heroAction !== 'Dead' &&
+              heroAction !== 'Hitstun' &&
+              heroModified.throwCd === null &&
+              heroModified.aether >= tuning.riftblade.aetherCostThrow;
+
+            if (input.actions.riftThrow.pressed && canThrow) {
+              const baseDirX = Ops.sin(heroYaw);
+              const baseDirZ = Ops.cos(heroYaw);
+              const aimed = resolveSoftAimDirection(
+                heroX,
+                heroZ,
+                baseDirX,
+                baseDirZ,
+                livingEnemyCandidates,
+                tuning.riftblade.maxRange,
+                tuning.hero.softAimConeCos,
+              );
+              const throwRes = state.transition(i, {
+                from: 'Stowed',
+                to: 'Flying',
+                data: {
+                  dirX: aimed.dirX,
+                  dirZ: aimed.dirZ,
+                  distanceTraveled: 0,
+                  maxDistance: tuning.riftblade.maxRange,
+                },
+              });
+              if (throwRes.ok) {
+                heroModified.aether = Math.max(
+                  0,
+                  heroModified.aether - tuning.riftblade.aetherCostThrow,
+                );
+                heroModified.throwCd = deadlineAfter(time, tuning.riftblade.throwCooldownSec);
+                heroModified.dirty = true;
+                const startX = heroX + aimed.dirX * 0.7;
+                const startZ = heroZ + aimed.dirZ * 0.7;
+                blade[i] = { spinAngle: 0, tetheredCount: 0, hitEntityIds: [] };
+                transform[i] = {
+                  position: { x: startX, y: 1.0, z: startZ },
+                  rotation: quatFromAxisAngle({ x: 0, y: 1, z: 0 }, aimed.yaw),
+                  scale: curTf.scale,
+                };
+                events.sfx.emit({
+                  cue: 'blade_throw',
+                  position: { x: startX, y: 1.0, z: startZ },
+                });
+                events.feedback.emit({
+                  _tag: 'RiftThrow',
+                  x: startX,
+                  z: startZ,
+                  dirX: aimed.dirX,
+                  dirZ: aimed.dirZ,
+                });
+                continue;
+              }
+            }
+
+            // Stay stowed cleanly at Hero's position.
+            transform[i] = {
+              position: { x: heroX, y: heroY + 1.0, z: heroZ },
+              rotation: quatFromAxisAngle({ x: 0, y: 1, z: 0 }, heroYaw),
+              scale: curTf.scale,
+            };
+          } else if (curState._tag === 'Flying') {
+            // Optional early Recall-Rip mid-flight after initial throw distance.
+            if (
+              input.actions.riftThrow.pressed &&
+              heroAction !== 'Dead' &&
+              heroAction !== 'WarpStriking' &&
+              curState.distanceTraveled > 1.5
+            ) {
+              const recRes = state.transition(i, {
+                from: 'Flying',
+                to: 'Recalling',
+                data: {
+                  originX: curTf.position.x,
+                  originZ: curTf.position.z,
+                  ripBonus: tuning.riftblade.recallRuptureMult,
+                },
+              });
+              if (recRes.ok) {
+                blade[i] = {
+                  spinAngle: curBlade.spinAngle,
+                  tetheredCount: countActiveTethers(),
+                  hitEntityIds: [],
+                };
+                events.sfx.emit({
+                  cue: 'blade_recall',
+                  position: { x: curTf.position.x, y: 1.0, z: curTf.position.z },
+                });
+                continue;
+              }
+            }
+
+            const remainingDist = Math.max(0, curState.maxDistance - curState.distanceTraveled);
+            const stepDist = Math.min(remainingDist, tuning.riftblade.throwSpeed * dt);
+            const prevX = curTf.position.x;
+            const prevZ = curTf.position.z;
+            const candX = prevX + curState.dirX * stepDist;
+            const candZ = prevZ + curState.dirZ * stepDist;
+
+            const swept = sweepSegmentAgainstArena(
+              prevX,
+              prevZ,
+              candX,
+              candZ,
+              0.25,
+              tuning.arena,
+              openGates,
+              pillars,
+              pillarHash,
+            );
+            const endX = swept.x;
+            const endZ = swept.z;
+            const movedDist = Math.sqrt(
+              (endX - prevX) * (endX - prevX) + (endZ - prevZ) * (endZ - prevZ),
+            );
+            const nextDist = curState.distanceTraveled + movedDist;
+
+            let hitIds = curBlade.hitEntityIds;
+            queries.enemies.eachById((eBatch, eIdx) => {
+              const eId = eBatch.entities[eIdx]! as number;
+              if (eBatch.state.get(eIdx)._tag === 'Dead') return;
+              if (hitIds.includes(eId)) return;
+              const eTf = eBatch.transform[eIdx]!;
+              const eCol = eBatch.collider[eIdx]!;
+              const hitR = tuning.riftblade.hitRadius + eCol.radius;
+              const seg = pointToSegmentDistSqXZ(
+                eTf.position.x,
+                eTf.position.z,
+                prevX,
+                prevZ,
+                endX,
+                endZ,
+              );
+              if (seg.distSq > hitR * hitR) return;
+
+              hitIds = [...hitIds, eId];
+              applyBladeEnemyDamage({
+                baseDamage: heroAttackPower * tuning.riftblade.throwDamageMult,
+                basePoise: tuning.riftblade.throwPoise,
+                attackerX: prevX,
+                attackerZ: prevZ,
+                isRupture: false,
+                forceCrit: false,
+                canExecute: false,
+                bypassShield: false,
+                applyTether: true,
+                pullTowardHero: false,
+                eBatch,
+                eIdx,
+              });
+            });
+
+            const nextSpin = (curBlade.spinAngle + 18 * dt) % (Math.PI * 2);
+            const activeTethers = countActiveTethers();
+
+            if (swept.hit || nextDist >= curState.maxDistance - 1e-4) {
+              const plantRes = state.transition(i, {
+                from: 'Flying',
+                to: 'Planted',
+                data: {
+                  plantedAtStep: time.step,
+                  expiresAt: deadlineAfter(time, tuning.riftblade.plantDurationSec),
+                },
+              });
+              if (plantRes.ok) {
+                blade[i] = {
+                  spinAngle: 0,
+                  tetheredCount: activeTethers,
+                  hitEntityIds: [],
+                };
+                transform[i] = {
+                  position: { x: endX, y: 0.15, z: endZ },
+                  rotation: quatFromAxisAngle(
+                    { x: 0, y: 1, z: 0 },
+                    Ops.atan2(curState.dirX, curState.dirZ),
+                  ),
+                  scale: curTf.scale,
+                };
+                events.sfx.emit({
+                  cue: 'blade_plant',
+                  position: { x: endX, y: 0.2, z: endZ },
+                });
+                events.feedback.emit({
+                  _tag: 'RiftPlant',
+                  x: endX,
+                  z: endZ,
+                  tetheredCount: activeTethers,
+                });
+              }
+            } else {
+              const updRes = state.update(i, {
+                state: 'Flying',
+                data: (cur) => ({
+                  dirX: cur.dirX,
+                  dirZ: cur.dirZ,
+                  distanceTraveled: nextDist,
+                  maxDistance: cur.maxDistance,
+                }),
+              });
+              if (updRes.ok) {
+                blade[i] = {
+                  spinAngle: nextSpin,
+                  tetheredCount: activeTethers,
+                  hitEntityIds: hitIds,
+                };
+                transform[i] = {
+                  position: { x: endX, y: 1.0, z: endZ },
+                  rotation: quatFromAxisAngle({ x: 0, y: 1, z: 0 }, nextSpin),
+                  scale: curTf.scale,
+                };
+              }
+            }
+          } else if (curState._tag === 'Planted') {
+            const activeTethers = countActiveTethers();
+
+            if (Clock.reached(time, curState.expiresAt) && heroAction !== 'WarpStriking') {
+              const expRes = state.transition(i, { from: 'Planted', to: 'Stowed' });
+              if (expRes.ok) {
+                blade[i] = { spinAngle: 0, tetheredCount: 0, hitEntityIds: [] };
+                transform[i] = {
+                  position: { x: heroX, y: heroY + 1.0, z: heroZ },
+                  rotation: quatFromAxisAngle({ x: 0, y: 1, z: 0 }, heroYaw),
+                  scale: curTf.scale,
+                };
+              }
+            } else if (
+              input.actions.riftThrow.pressed &&
+              heroAction !== 'Dead' &&
+              heroAction !== 'WarpStriking'
+            ) {
+              const anchorX = curTf.position.x;
+              const anchorZ = curTf.position.z;
+              const recallRes = state.transition(i, {
+                from: 'Planted',
+                to: 'Recalling',
+                data: {
+                  originX: anchorX,
+                  originZ: anchorZ,
+                  ripBonus: tuning.riftblade.recallRuptureMult,
+                },
+              });
+              if (recallRes.ok) {
+                blade[i] = {
+                  spinAngle: 0,
+                  tetheredCount: activeTethers,
+                  hitEntityIds: [],
+                };
+                events.sfx.emit({
+                  cue: 'blade_recall',
+                  position: { x: anchorX, y: 1.0, z: anchorZ },
+                });
+
+                // Twin Echo rune: leave a crackling delayed Rift Echo at the anchor point.
+                if (hasRune(heroRunes, 'twin_echo')) {
+                  const echoSpec = tuning.runes.twin_echo;
+                  const echoTf = {
+                    position: { x: anchorX, y: 0.4, z: anchorZ },
+                    rotation: QUAT_IDENTITY,
+                    scale: { x: 1, y: 1, z: 1 },
+                  };
+                  commands.spawn(
+                    Game.Command.spawn(
+                      [
+                        RiftEcho,
+                        {
+                          detonateAt: deadlineAfter(time, echoSpec.echoDelaySec),
+                          radius: echoSpec.echoRadius,
+                          damage: Math.max(
+                            1,
+                            Math.round(heroAttackPower * echoSpec.echoDamageMult),
+                          ),
+                          poiseDamage: echoSpec.echoPoise,
+                        },
+                      ],
+                      [Renderable3D, { kind: 'rift_echo', variant: 0 }],
+                      [transform3D.Transform, echoTf],
+                      [transform3D.PreviousTransform, echoTf],
+                    ),
+                  );
+                }
+              }
+            } else if (curBlade.tetheredCount !== activeTethers) {
+              blade[i] = {
+                spinAngle: curBlade.spinAngle,
+                tetheredCount: activeTethers,
+                hitEntityIds: curBlade.hitEntityIds,
+              };
+            }
+          } else if (curState._tag === 'Recalling') {
+            const prevX = curTf.position.x;
+            const prevZ = curTf.position.z;
+            const toHeroX = heroX - prevX;
+            const toHeroZ = heroZ - prevZ;
+            const distToHero = Math.sqrt(toHeroX * toHeroX + toHeroZ * toHeroZ);
+            const stepDist = tuning.riftblade.recallSpeed * dt;
+            const arrived = distToHero <= stepDist + 0.65;
+            const endX = arrived ? heroX : prevX + (toHeroX / distToHero) * stepDist;
+            const endZ = arrived ? heroZ : prevZ + (toHeroZ / distToHero) * stepDist;
+
+            let hitIds = curBlade.hitEntityIds;
+            let rupturedThisTick = 0;
+            let lastRuptureX = endX;
+            let lastRuptureZ = endZ;
+
+            queries.enemies.eachById((eBatch, eIdx) => {
+              const eId = eBatch.entities[eIdx]! as number;
+              if (eBatch.state.get(eIdx)._tag === 'Dead') return;
+              if (hitIds.includes(eId)) return;
+              const eTf = eBatch.transform[eIdx]!;
+              const eCol = eBatch.collider[eIdx]!;
+              const eTether = eBatch.tether[eIdx]!;
+              const isTethered =
+                eTether.markedUntil !== null && !Clock.reached(time, eTether.markedUntil);
+              const corridorR = tuning.riftblade.recallWidth + eCol.radius;
+              const seg = pointToSegmentDistSqXZ(
+                eTf.position.x,
+                eTf.position.z,
+                prevX,
+                prevZ,
+                endX,
+                endZ,
+              );
+              // Tethered targets snap cleanly when the blade returns near them or finishes recall.
+              const hitCorridor = seg.distSq <= corridorR * corridorR;
+              if (!hitCorridor && !(isTethered && arrived)) return;
+
+              hitIds = [...hitIds, eId];
+              if (isTethered) {
+                rupturedThisTick += 1;
+                lastRuptureX = eTf.position.x;
+                lastRuptureZ = eTf.position.z;
+                applyBladeEnemyDamage({
+                  baseDamage: heroAttackPower * curState.ripBonus,
+                  basePoise: tuning.riftblade.recallPoise,
+                  attackerX: curState.originX,
+                  attackerZ: curState.originZ,
+                  isRupture: true,
+                  forceCrit: true,
+                  canExecute: true,
+                  bypassShield: true,
+                  applyTether: false,
+                  pullTowardHero: true,
+                  eBatch,
+                  eIdx,
+                });
+              } else {
+                applyBladeEnemyDamage({
+                  baseDamage: heroAttackPower * tuning.riftblade.recallBaseDamageMult,
+                  basePoise: Math.round(tuning.riftblade.recallPoise * 0.5),
+                  attackerX: curState.originX,
+                  attackerZ: curState.originZ,
+                  isRupture: false,
+                  forceCrit: false,
+                  canExecute: false,
+                  bypassShield: false,
+                  applyTether: false,
+                  pullTowardHero: false,
+                  eBatch,
+                  eIdx,
+                });
+              }
+            });
+
+            if (rupturedThisTick > 0) {
+              events.feedback.emit({
+                _tag: 'RiftRupture',
+                x: lastRuptureX,
+                z: lastRuptureZ,
+                count: rupturedThisTick,
+              });
+            }
+
+            if (arrived) {
+              const stowRes = state.transition(i, { from: 'Recalling', to: 'Stowed' });
+              if (stowRes.ok) {
+                blade[i] = { spinAngle: 0, tetheredCount: 0, hitEntityIds: [] };
+                transform[i] = {
+                  position: { x: heroX, y: heroY + 1.0, z: heroZ },
+                  rotation: quatFromAxisAngle({ x: 0, y: 1, z: 0 }, heroYaw),
+                  scale: curTf.scale,
+                };
+              }
+            } else {
+              const nextSpin = (curBlade.spinAngle + 24 * dt) % (Math.PI * 2);
+              blade[i] = {
+                spinAngle: nextSpin,
+                tetheredCount: countActiveTethers(),
+                hitEntityIds: hitIds,
+              };
+              transform[i] = {
+                position: { x: endX, y: 1.0, z: endZ },
+                rotation: quatFromAxisAngle({ x: 0, y: 1, z: 0 }, nextSpin),
+                scale: curTf.scale,
+              };
+            }
+          }
+        }
+      }
+
+      // Detonate matured Twin Echo anchors.
+      queries.echoes.eachById((echoBatch, idx) => {
+        const echoEntity = echoBatch.entities[idx]!;
+        const echo = echoBatch.echo[idx]!;
+        if (!Clock.reached(time, echo.detonateAt)) return;
+        const echoTf = echoBatch.transform[idx]!;
+
+        let echoHits = 0;
+        queries.enemies.eachById((eBatch, eIdx) => {
+          if (eBatch.state.get(eIdx)._tag === 'Dead') return;
+          const eTf = eBatch.transform[eIdx]!;
+          const eCol = eBatch.collider[eIdx]!;
+          const dx = eTf.position.x - echoTf.position.x;
+          const dz = eTf.position.z - echoTf.position.z;
+          const r = echo.radius + eCol.radius;
+          if (dx * dx + dz * dz > r * r) return;
+
+          echoHits += 1;
+          applyBladeEnemyDamage({
+            baseDamage: echo.damage,
+            basePoise: echo.poiseDamage,
+            attackerX: echoTf.position.x,
+            attackerZ: echoTf.position.z,
+            isRupture: false,
+            forceCrit: false,
+            canExecute: true,
+            bypassShield: true,
+            applyTether: false,
+            pullTowardHero: false,
+            eBatch,
+            eIdx,
+          });
+        });
+
+        events.feedback.emit({
+          _tag: 'RiftRupture',
+          x: echoTf.position.x,
+          z: echoTf.position.z,
+          count: Math.max(1, echoHits),
+        });
+        events.sfx.emit({
+          cue: 'rift_rupture',
+          position: { x: echoTf.position.x, y: 0.5, z: echoTf.position.z },
+        });
+        commands.despawn(echoEntity);
+      });
+
+      // Flush any hero stat changes (Aether cost/gain, siphon_tether heal, throw cooldown, flask).
+      if (heroModified.dirty) {
+        for (const { count, hero, progression, health } of queries.heroes.each()) {
+          if (count > 0) {
+            const curH = hero[0]!;
+            hero[0] = {
+              ...curH,
+              aether: heroModified.aether,
+              throwCooldownUntil: heroModified.throwCd,
+              chronoCritReady: heroModified.chronoCritReady,
+            };
+            const curHp = health[0]!;
+            if (curHp.hp !== heroModified.hp) {
+              health[0] = { hp: heroModified.hp, maxHp: curHp.maxHp };
+            }
+            const curP = progression[0]!;
+            if (
+              curP.flaskCharges !== heroModified.flaskCharges ||
+              curP.flaskProgress !== heroModified.flaskProgress
+            ) {
+              progression[0] = {
+                ...curP,
+                flaskCharges: heroModified.flaskCharges,
+                flaskProgress: heroModified.flaskProgress,
+              };
+            }
+            break;
           }
         }
       }
@@ -2050,6 +3481,7 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
     IncrementTick,
     SnapshotPrevTransform3D,
     StepHeroControlAndCombat,
+    StepRiftblade,
     StepProjectilesAndShards,
     Game.Schedule.applyDeferred(),
     Game.Schedule.applyStateTransitions(),
