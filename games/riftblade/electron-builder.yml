@@ -1,0 +1,43 @@
+appId: com.brought.riftblade
+productName: "Riftblade"
+artifactName: "${productName}-${version}-${os}-${arch}.${ext}"
+directories:
+  output: release
+asar: true
+files:
+  - dist-web/**/*
+  - brought.config.json
+  - package.json
+  - "!steam_appid.txt"
+  - "!dist-web/steam_appid.txt"
+  - "!src/**/*"
+  - "!tests/**/*"
+  - "!.agents/**/*"
+  - "!node_modules/**/*"
+  - node_modules/brought/package.json
+  - node_modules/brought/dist/electron/**/*.js
+  - node_modules/brought/dist/electron/**/*.cjs
+  - "!node_modules/brought/dist/electron/index.js"
+  - "!node_modules/brought/dist/electron/**/*.d.ts"
+  - "!node_modules/brought/dist/electron/**/*.d.cts"
+  - "!node_modules/brought/dist/electron/**/*.map"
+win:
+  target:
+    - nsis
+    - zip
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+mac:
+  category: public.app-category.games
+  hardenedRuntime: true
+  target:
+    - dmg
+    - zip
+linux:
+  category: Game
+  target:
+    - AppImage
+    - tar.gz

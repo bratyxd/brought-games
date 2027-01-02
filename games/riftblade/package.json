@@ -1,0 +1,55 @@
+{
+  "name": "riftblade",
+  "version": "0.1.0",
+  "description": "Riftblade — deterministic ECS game powered by Brought",
+  "private": true,
+  "type": "module",
+  "main": "node_modules/brought/dist/electron/main.js",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "prepare": "brought sync-skills",
+    "dev": "brought dev",
+    "dev:desktop": "brought dev --desktop",
+    "preview": "brought preview",
+    "clean": "brought clean",
+    "build": "brought build",
+    "build:web": "brought build --web --zip",
+    "build:steam": "brought build --steam",
+    "build:desktop": "brought build --desktop",
+    "build:desktop:unpack": "brought build --desktop --unpack",
+    "sync-skills": "brought sync-skills",
+    "doctor": "brought doctor",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware",
+    "lint:ritmo": "ritmo-devtools lint src/lint.ts",
+    "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:smoke": "brought dev --desktop --smoke 3000",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run lint:ritmo && pnpm run test"
+  },
+  "dependencies": {
+    "@pixi/3d": "0.2.1",
+    "@typeonce/ritmo": "0.30.0",
+    "@typeonce/ritmo-browser": "0.30.0",
+    "brought": "https://github.com/bratyxd/brought/releases/download/v0.3.0/brought-0.3.0.tgz",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@typeonce/oxlint-plugin-ritmo": "0.30.0",
+    "@typeonce/ritmo-devtools": "0.30.0",
+    "@typeonce/ritmo-tools": "0.30.0",
+    "@types/node": "24.19.5",
+    "@types/web": "0.0.369",
+    "@vitest/browser-playwright": "5.1.2",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "$schema": "./node_modules/brought/brought.config.schema.json",
+  "id": "riftblade",
+  "name": "Riftblade",
+  "version": "0.1.0",
+  "targetFps": 60,
+  "renderer": {
+    "preference": [
+      "webgpu",
+      "webgl"
+    ],
+    "webgpuRequiredOnDesktop": false,
+    "requireWebGpu": false,
+    "antialias": true,
+    "autoDensity": true,
+    "backgroundColor": "#0b1020",
+    "powerPreference": "high-performance"
+  },
+  "desktop": {
+    "title": "Riftblade",
+    "appId": "com.brought.riftblade",
+    "windowMode": "borderless",
+    "width": 1280,
+    "height": 720,
+    "minWidth": 640,
+    "minHeight": 360,
+    "resizable": true,
+    "backgroundColor": "#0b1020",
+    "toggleFullscreenKey": "F11",
+    "crossOriginIsolated": false,
+    "webgpuRequiredOnDesktop": false,
+    "webgpuUnsafe": false,
+    "scheme": "brought",
+    "distWebDir": "dist-web",
+    "backgroundThrottling": true,
+    "allowedPermissions": [
+      "fullscreen",
+      "pointerLock"
+    ],
+    "persistWindowState": true,
+    "singleInstance": true
+  },
+  "steam": {
+    "enabled": false,
+    "restartAppIfNecessary": false,
+    "cloudSaves": false,
+    "steamIdScopedStorage": true,
+    "overlaySafe": true
+  },
+  "web": {
+    "base": "./",
+    "outDir": "dist-web"
+  },
+  "logging": {
+    "level": "info",
+    "maxEntries": 2000,
+    "maxFileLines": 10000,
+    "crashLogMaxLines": 2000,
+    "redact": true
+  },
+  "save": {
+    "namespace": "riftblade",
+    "defaultCompression": "gzip",
+    "backupOnWrite": true
+  }
+}
