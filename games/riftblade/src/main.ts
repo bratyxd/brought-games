@@ -108,7 +108,7 @@ const hostKeyBindings = {
   navDown: ['ArrowDown'],
   navLeft: ['ArrowLeft'],
   navRight: ['ArrowRight'],
-  navConfirm: ['Enter'],
+  navConfirm: ['Enter', ' '],
   navTab: ['Tab'],
 } as const;
 
@@ -220,6 +220,7 @@ async function bootstrap(): Promise<void> {
   let latestSnapshot: ViewStateSnapshot | null = null;
   let initialTitleSnapshot: unknown = null;
   let hasSavedRunSlot = false;
+  let isContinuingSavedRun = false;
 
   const sendIntent = (intent: HostIntentPayload): void => {
     if (!runtimeRef) return;
@@ -255,22 +256,30 @@ async function bootstrap(): Promise<void> {
 
   const continueSavedRun = async (): Promise<void> => {
     if (!runtimeRef) return;
-    const res = await saveCoordinator.loadRuntimeSlot('autosave', runtimeRef);
-    if (res.ok) {
-      const snap = Inspector.run(runtimeRef, InspectViewState);
-      if (snap.flow === 'Paused') {
-        sendIntent({ _tag: 'TogglePause' });
-      } else if (snap.flow === 'Title') {
+    isContinuingSavedRun = true;
+    try {
+      const res = await saveCoordinator.loadRuntimeSlot('autosave', runtimeRef);
+      if (res.ok) {
+        const snap = Inspector.run(runtimeRef, InspectViewState);
+        if (snap.flow === 'Paused') {
+          sendIntent({ _tag: 'TogglePause' });
+        } else if (snap.flow === 'Title') {
+          sendIntent({ _tag: 'StartRun' });
+        }
+        viewRef?.onRunReset();
+        logger.info('Loaded saved run checkpoint', {
+          slot: 'autosave',
+          fromBackup: res.loadedFromBackup,
+        });
+      } else {
+        logger.warn('Failed to load saved run slot; starting fresh run', { reason: res.message });
+        isContinuingSavedRun = false;
         sendIntent({ _tag: 'StartRun' });
       }
-      viewRef?.onRunReset();
-      logger.info('Loaded saved run checkpoint', {
-        slot: 'autosave',
-        fromBackup: res.loadedFromBackup,
-      });
-    } else {
-      logger.warn('Failed to load saved run slot; starting fresh run', { reason: res.message });
-      sendIntent({ _tag: 'StartRun' });
+    } finally {
+      setTimeout(() => {
+        isContinuingSavedRun = false;
+      }, 250);
     }
   };
 
@@ -531,6 +540,61 @@ async function bootstrap(): Promise<void> {
   let lastFlow: GameFlowStateName = 'Title';
   let runStatsCommittedForRun = false;
 
+  const prevPadNav = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    confirm: false,
+    cancel: false,
+  };
+
+  const pollGamepadModalNavigation = (modalActive: boolean): void => {
+    let up = false;
+    let down = false;
+    let left = false;
+    let right = false;
+    let confirm = false;
+    let cancel = false;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+      const pads = navigator.getGamepads();
+      for (const pad of pads) {
+        if (!pad || !pad.connected) continue;
+        const btns = pad.buttons;
+        const axes = pad.axes;
+        up = Boolean(btns[12]?.pressed) || (axes[1] ?? 0) < -0.55;
+        down = Boolean(btns[13]?.pressed) || (axes[1] ?? 0) > 0.55;
+        left = Boolean(btns[14]?.pressed) || (axes[0] ?? 0) < -0.55;
+        right = Boolean(btns[15]?.pressed) || (axes[0] ?? 0) > 0.55;
+        confirm = Boolean(btns[0]?.pressed);
+        cancel = Boolean(btns[1]?.pressed);
+        break;
+      }
+    }
+
+    if (modalActive) {
+      const edge = {
+        up: up && !prevPadNav.up,
+        down: down && !prevPadNav.down,
+        left: left && !prevPadNav.left,
+        right: right && !prevPadNav.right,
+        confirm: confirm && !prevPadNav.confirm,
+        cancel: cancel && !prevPadNav.cancel,
+      };
+      if (edge.up || edge.down || edge.left || edge.right || edge.confirm || edge.cancel) {
+        view.handleModalGamepad(edge);
+      }
+    }
+
+    prevPadNav.up = up;
+    prevPadNav.down = down;
+    prevPadNav.left = left;
+    prevPadNav.right = right;
+    prevPadNav.confirm = confirm;
+    prevPadNav.cancel = cancel;
+  };
+
   const handleHostShortcuts = (snapshot: ViewStateSnapshot): void => {
     const hk = hostKeys.snapshot();
     if (hk.actions.mute.pressed) {
@@ -545,16 +609,19 @@ async function bootstrap(): Promise<void> {
       persistSettings();
     }
 
-    if (snapshot.flow !== 'Playing') {
+    const modalActive = snapshot.flow !== 'Playing';
+    if (modalActive) {
       if (hk.actions.navUp.pressed) view.handleModalKey('ArrowUp');
       if (hk.actions.navDown.pressed) view.handleModalKey('ArrowDown');
       if (hk.actions.navLeft.pressed) view.handleModalKey('ArrowLeft');
       if (hk.actions.navRight.pressed) view.handleModalKey('ArrowRight');
       if (hk.actions.navTab.pressed) view.handleModalKey('Tab');
-      if (hk.actions.navConfirm.pressed && snapshot.flow !== 'Title') {
+      if (hk.actions.navConfirm.pressed) {
         view.handleModalKey('Enter');
       }
     }
+
+    pollGamepadModalNavigation(modalActive);
   };
 
   const handleFlowLifecycleTransitions = (snapshot: ViewStateSnapshot): void => {
@@ -564,12 +631,14 @@ async function bootstrap(): Promise<void> {
 
     if (prev === 'Title' && snapshot.flow === 'Playing') {
       runStatsCommittedForRun = false;
-      currentProfile = {
-        ...currentProfile,
-        runsStarted: currentProfile.runsStarted + 1,
-      };
-      view.setProfileStats(currentProfile);
-      persistProfile();
+      if (!isContinuingSavedRun) {
+        currentProfile = {
+          ...currentProfile,
+          runsStarted: currentProfile.runsStarted + 1,
+        };
+        view.setProfileStats(currentProfile);
+        persistProfile();
+      }
     } else if (
       (snapshot.flow === 'Victory' || snapshot.flow === 'Defeat') &&
       !runStatsCommittedForRun
@@ -638,6 +707,11 @@ async function bootstrap(): Promise<void> {
     maxStepsPerFrame: 5,
     update: () => {
       if (paused) return Result.success(undefined);
+      // Poll modal keyboard/gamepad focus BEFORE sim tick so Title Continue & Pause
+      // focus actions activate before sim consumes `confirm` on the same frame.
+      if (latestSnapshot) {
+        handleHostShortcuts(latestSnapshot);
+      }
       if (view.consumeHitStop(stepSeconds)) {
         return Result.success(undefined);
       }

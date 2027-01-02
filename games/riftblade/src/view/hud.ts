@@ -995,6 +995,47 @@ export function createRiftbladeHud(options: {
     panel.position.set(-panel.uiWidth * 0.5, -panel.uiHeight * 0.5);
   };
 
+  const layoutTitleModal = (): void => {
+    const titleMetrics = titleStack.layout();
+    const titleW = Math.min(viewportW - 32, Math.max(430, titleMetrics.width));
+    const titleH = Math.min(viewportH - 32, Math.max(296, titleMetrics.height + 6));
+    titleModal.resize(titleW, titleH);
+    titleStack.position.set((titleW - titleMetrics.width) * 0.5, (titleH - titleMetrics.height) * 0.5);
+    titleModal.position.set(-titleW * 0.5, -titleH * 0.62);
+    if (activeFlow === 'Title') {
+      focusManager.syncFocusRing();
+    }
+  };
+
+  const layoutPauseModal = (): void => {
+    const pauseMetrics = pauseStack.layout();
+    const pauseW = Math.min(viewportW - 32, Math.max(390, pauseMetrics.width + 16));
+    const pauseH = Math.min(viewportH - 28, pauseMetrics.height + 10);
+    pauseModal.resize(pauseW, pauseH);
+    pauseStack.position.set((pauseW - pauseMetrics.width) * 0.5, (pauseH - pauseMetrics.height) * 0.5);
+    centerPanel(pauseModal);
+    if (activeFlow === 'Paused') {
+      focusManager.syncFocusRing();
+    }
+  };
+
+  const layoutEndModal = (): void => {
+    const endMetrics = endStack.layout();
+    const endW = Math.min(viewportW - 32, Math.max(440, endMetrics.width + 24));
+    const endH = Math.min(viewportH - 32, Math.max(330, endMetrics.height + 16));
+    endModal.resize(endW, endH);
+    endStack.position.set((endW - endMetrics.width) * 0.5, (endH - endMetrics.height) * 0.5);
+    centerPanel(endModal);
+    if (activeFlow === 'Victory' || activeFlow === 'Defeat') {
+      focusManager.syncFocusRing();
+    }
+  };
+
+  const layoutTopCenterStack = (): void => {
+    const m = topCenterStack.layout();
+    topCenterStack.position.set(-m.width * 0.5, 0);
+  };
+
   const applyLayout = (width: number, height: number): void => {
     viewportW = Math.max(320, width);
     viewportH = Math.max(240, height);
@@ -1013,8 +1054,7 @@ export function createRiftbladeHud(options: {
     bossHpBar.position.set((bossWidth - 316) * 0.5, 24);
     bossPoiseBar.position.set((bossWidth - 316) * 0.5, 47);
 
-    const tcMetrics = topCenterStack.layout();
-    topCenterStack.position.set(-tcMetrics.width * 0.5, 0);
+    layoutTopCenterStack();
 
     // Bottom-center ability dock responsive sizing
     const tileW = compact ? 120 : 138;
@@ -1035,12 +1075,7 @@ export function createRiftbladeHud(options: {
     modalScrim.hitArea = new PIXI.Rectangle(0, 0, viewportW, viewportH);
 
     // Title modal (positioned slightly above center so Hero stands unobstructed in sunlit foreground)
-    const titleMetrics = titleStack.layout();
-    const titleW = Math.min(viewportW - 32, Math.max(430, titleMetrics.width));
-    const titleH = Math.min(viewportH - 32, Math.max(296, titleMetrics.height + 6));
-    titleModal.resize(titleW, titleH);
-    titleStack.position.set((titleW - titleMetrics.width) * 0.5, (titleH - titleMetrics.height) * 0.5);
-    titleModal.position.set(-titleW * 0.5, -titleH * 0.62);
+    layoutTitleModal();
 
     // Shrine choice modal (fits cleanly inside 800x600!)
     const shrineW = Math.min(viewportW - 24, compact ? 736 : 820);
@@ -1061,21 +1096,9 @@ export function createRiftbladeHud(options: {
     shrineCardsRow.position.set((shrineW - rowMetrics.width) * 0.5, 74);
     centerPanel(shrineModal);
 
-    // Pause modal
-    const pauseMetrics = pauseStack.layout();
-    const pauseW = Math.min(viewportW - 32, Math.max(390, pauseMetrics.width + 16));
-    const pauseH = Math.min(viewportH - 28, pauseMetrics.height + 10);
-    pauseModal.resize(pauseW, pauseH);
-    pauseStack.position.set((pauseW - pauseMetrics.width) * 0.5, (pauseH - pauseMetrics.height) * 0.5);
-    centerPanel(pauseModal);
-
-    // End modal
-    const endMetrics = endStack.layout();
-    const endW = Math.min(viewportW - 32, Math.max(440, endMetrics.width + 16));
-    const endH = Math.min(viewportH - 32, Math.max(330, endMetrics.height + 12));
-    endModal.resize(endW, endH);
-    endStack.position.set((endW - endMetrics.width) * 0.5, (endH - endMetrics.height) * 0.5);
-    centerPanel(endModal);
+    // Pause & End modals
+    layoutPauseModal();
+    layoutEndModal();
 
     focusManager.syncFocusRing();
   };
@@ -1196,12 +1219,13 @@ export function createRiftbladeHud(options: {
   };
 
   const refreshTitleProfileLine = (): void => {
-    if (profileStats.runsStarted > 0) {
-      const bestStr =
-        profileStats.bestRunSeconds !== null ? formatDuration(profileStats.bestRunSeconds) : '--:--';
-      titleBestText.text = `Victories: ${profileStats.runsWon}  |  Best Time: ${bestStr}  |  Total Kills: ${profileStats.totalKills}`;
-    } else {
-      titleBestText.text = 'Throw. Tether. Warp-Strike. Master Chrono-Break.';
+    const nextLine =
+      profileStats.runsStarted > 0
+        ? `Victories: ${profileStats.runsWon}  |  Best Time: ${profileStats.bestRunSeconds !== null ? formatDuration(profileStats.bestRunSeconds) : '--:--'}  |  Total Kills: ${profileStats.totalKills}`
+        : 'Throw. Tether. Warp-Strike. Master Chrono-Break.';
+    if (titleBestText.text !== nextLine) {
+      titleBestText.text = nextLine;
+      layoutTitleModal();
     }
   };
 
@@ -1213,6 +1237,9 @@ export function createRiftbladeHud(options: {
   applyLayout(viewportW, viewportH);
 
   let lastTopCenterVisibilityMask = -1;
+  let lastZoneBannerLabel = '';
+  let lastEndLayoutKey = '';
+  let lastTitleControlsLabel = '';
 
   return {
     update(snapshot): void {
@@ -1252,15 +1279,33 @@ export function createRiftbladeHud(options: {
           heroRunesText.visible = false;
         }
 
-        // Top-Center Zone Banner, Chrono Bar & Boss Bar
+        // Top-Center Zone Banner, Chrono Bar & Boss Bar (zone-relative 1-based waves)
         const zoneName = ZONE_LABELS[snapshot.currentZone];
-        const waveSuffix =
-          snapshot.currentZone === 'sanctum'
-            ? snapshot.boss.active
-              ? ` — PHASE ${snapshot.boss.phase}`
-              : ''
-            : ` — WAVE ${snapshot.waveIndex + 1}`;
-        zoneText.text = `${zoneName}${waveSuffix}`;
+        let waveSuffix = '';
+        if (snapshot.currentZone === 'causeway') {
+          waveSuffix =
+            snapshot.highestZoneUnlocked !== 'causeway'
+              ? ' — CLEARED'
+              : ` — WAVE ${Math.max(1, Math.min(2, snapshot.waveIndex))} / 2`;
+        } else if (snapshot.currentZone === 'cloister') {
+          waveSuffix =
+            snapshot.highestZoneUnlocked === 'sanctum'
+              ? ' — CLEARED'
+              : ` — WAVE ${Math.max(1, Math.min(2, snapshot.waveIndex - 2))} / 2`;
+        } else if (snapshot.boss.active) {
+          waveSuffix = ` — PHASE ${snapshot.boss.phase}`;
+        }
+        const nextBannerLabel = `${zoneName}${waveSuffix}`;
+        if (nextBannerLabel !== lastZoneBannerLabel) {
+          lastZoneBannerLabel = nextBannerLabel;
+          zoneText.text = nextBannerLabel;
+          const nextZoneW = Math.max(264, Math.ceil(zoneText.width + 36));
+          if (Math.abs(zonePanel.uiWidth - nextZoneW) > 2) {
+            zonePanel.resize(nextZoneW, 32);
+          }
+          zoneText.position.set(zonePanel.uiWidth * 0.5, 16);
+          layoutTopCenterStack();
+        }
         pauseHintText.text = `[${pPause}] PAUSE`;
 
         chronoPanel.visible = snapshot.chrono.active;
@@ -1286,8 +1331,7 @@ export function createRiftbladeHud(options: {
         const visMask = (chronoPanel.visible ? 1 : 0) | (bossPanel.visible ? 2 : 0);
         if (visMask !== lastTopCenterVisibilityMask) {
           lastTopCenterVisibilityMask = visMask;
-          const m = topCenterStack.layout();
-          topCenterStack.position.set(-m.width * 0.5, 0);
+          layoutTopCenterStack();
         }
 
         // Bottom-Center Dynamic Ability Dock
@@ -1422,32 +1466,47 @@ export function createRiftbladeHud(options: {
         }
       } else if (snapshot.flow === 'Victory' || snapshot.flow === 'Defeat') {
         const isVictory = snapshot.flow === 'Victory';
-        endHeading.text = isVictory ? 'VICTORY — RIFT WARDEN FALLEN' : 'FALLEN IN THE CITADEL';
-        endHeading.tint = isVictory ? 0xfde047 : 0xf87171;
-        endSubtitle.text = isVictory
+        const nextHeading = isVictory ? 'VICTORY — RIFT WARDEN FALLEN' : 'FALLEN IN THE CITADEL';
+        const nextSubtitle = isVictory
           ? 'The Sunlit Sunken Citadel is reclaimed.'
           : `Defeated in ${ZONE_LABELS[snapshot.currentZone]}. Rise again, Riftblade.`;
 
         const st = snapshot.stats;
         const bestStr =
           profileStats.bestRunSeconds !== null ? formatDuration(profileStats.bestRunSeconds) : '--:--';
-        endStatsText.text = [
+        const nextStats = [
           `Time: ${formatDuration(st.runDurationSec)}   |   Best Time: ${bestStr}`,
           `Level: ${snapshot.hero.level}   |   Kills: ${st.kills}`,
           `Chrono-Breaks: ${st.chronoBreaks}   |   Poise Breaks: ${st.poiseBreaks}`,
           `Rift Ruptures: ${st.riftRuptures}   |   Executions: ${st.executions}`,
           `Damage Dealt: ${Math.round(st.damageDealt)}   |   Damage Taken: ${Math.round(st.damageTaken)}`,
         ].join('\n');
-        endRunesText.text =
+        const nextRunes =
           snapshot.hero.runes.length > 0
             ? `Runes: ${snapshot.hero.runes.map((r) => RUNE_CATALOG[r].name).join('  ·  ')}`
             : 'Runes: None';
-        endReplayBtn.setLabel(isVictory ? 'PLAY AGAIN (R)' : 'TRY AGAIN (R)');
+
+        const layoutKey = `${nextHeading}|${nextSubtitle}|${nextStats}|${nextRunes}`;
+        if (layoutKey !== lastEndLayoutKey) {
+          lastEndLayoutKey = layoutKey;
+          endHeading.text = nextHeading;
+          endHeading.tint = isVictory ? 0xfde047 : 0xf87171;
+          endSubtitle.text = nextSubtitle;
+          endStatsText.text = nextStats;
+          endRunesText.text = nextRunes;
+          endReplayBtn.setLabel(isVictory ? 'PLAY AGAIN (R)' : 'TRY AGAIN (R)');
+          layoutEndModal();
+        }
       } else if (snapshot.flow === 'Title') {
-        titleControlsText.text =
+        const nextControls =
           promptResolver.getDevice() === 'keyboard'
             ? 'WASD Move  |  LMB/J Slash & Hold Cleave\nRMB/K Throw / Recall-Rip  |  Q Warp-Strike\nSPACE Dash (Chrono-Break)  |  F Flask  |  E Shrine'
             : `LS Move  |  [${pAttack}] Slash & Hold Cleave\n[${pThrow}] Throw / Recall-Rip  |  [${pWarp}] Warp-Strike\n[${pDash}] Dash (Chrono-Break)  |  [${pFlask}] Flask  |  [${pInteract}] Shrine`;
+        if (nextControls !== lastTitleControlsLabel) {
+          lastTitleControlsLabel = nextControls;
+          titleControlsText.text = nextControls;
+          layoutTitleModal();
+        }
       }
 
       if (activeFlow !== 'Playing') {
@@ -1478,7 +1537,10 @@ export function createRiftbladeHud(options: {
     },
 
     setStatusMessage(message): void {
-      pauseStatusText.text = message;
+      if (pauseStatusText.text !== message) {
+        pauseStatusText.text = message;
+        layoutPauseModal();
+      }
     },
 
     handleModalKey(code, shiftKey): boolean {
