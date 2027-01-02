@@ -21,6 +21,7 @@ import { createGameSystems } from './systems.ts';
 import { GAME_TUNING, type GameTuning } from './tuning.ts';
 
 export * from './arena.ts';
+export * from './combat.ts';
 export * from './events.ts';
 export * from './schema.ts';
 export * from './systems.ts';
