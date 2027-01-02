@@ -24,6 +24,7 @@ export * from './arena.ts';
 export * from './combat.ts';
 export * from './enemies.ts';
 export * from './events.ts';
+export * from './progression.ts';
 export * from './schema.ts';
 export * from './systems.ts';
 export * from './tuning.ts';

@@ -32,6 +32,7 @@ import {
   type SoftAimCandidate,
 } from './combat.ts';
 import { createEnemySystems } from './enemies.ts';
+import { createProgressionSystems } from './progression.ts';
 import {
   CombatFeedbackEvent,
   HostIntentEvent,
@@ -122,13 +123,71 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
     'Game/HandleFlowAndIntents',
     {
       resources: {
+        time: Game.System.readResource(gameClock.Time),
         input: Game.System.readResource(Input),
+        tuning: Game.System.readResource(Tuning),
         director: Game.System.writeResource(Director),
       },
       events: {
         intents: Game.System.readEvent(HostIntentEvent),
+        feedback: Game.System.writeEvent(CombatFeedbackEvent),
         sfx: Game.System.writeEvent(SfxEvent),
         simLog: Game.System.writeEvent(SimLogEventDescriptor),
+      },
+      commands: Command.allow(
+        Command.despawns(Enemy, Projectile, Telegraph, XpShard, RiftEcho),
+      ),
+      queries: {
+        heroes: Game.Query({
+          selection: {
+            hero: Game.Query.write(HeroTag),
+            combat: Game.Query.write(HeroCombatState),
+            progression: Game.Query.write(PlayerProgression),
+            health: Game.Query.write(Health),
+            velocity: Game.Query.write(Velocity3D),
+            transform: Game.Query.write(transform3D.Transform),
+            prevTransform: Game.Query.write(transform3D.PreviousTransform),
+          },
+        }),
+        blades: Game.Query({
+          selection: {
+            blade: Game.Query.write(Riftblade),
+            state: Game.Query.write(RiftbladeState),
+            transform: Game.Query.write(transform3D.Transform),
+            prevTransform: Game.Query.write(transform3D.PreviousTransform),
+          },
+        }),
+        shrines: Game.Query({
+          selection: {
+            shrine: Game.Query.write(RuneShrine),
+            transform: Game.Query.read(transform3D.Transform),
+          },
+        }),
+        gates: Game.Query({
+          selection: {
+            gate: Game.Query.write(ZoneGate),
+          },
+        }),
+        enemies: Game.Query({
+          with: [Enemy],
+          selection: {},
+        }),
+        projectiles: Game.Query({
+          with: [Projectile],
+          selection: {},
+        }),
+        telegraphs: Game.Query({
+          with: [Telegraph],
+          selection: {},
+        }),
+        shards: Game.Query({
+          with: [XpShard],
+          selection: {},
+        }),
+        echoes: Game.Query({
+          with: [RiftEcho],
+          selection: {},
+        }),
       },
       machines: {
         flow: Game.System.machine(GameFlow),
@@ -137,8 +196,10 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
         flow: Game.System.nextState(GameFlow),
       },
     },
-    ({ resources, events, machines, nextMachines }) => {
+    ({ resources, events, commands, queries, machines, nextMachines }) => {
+      const time = resources.time.get();
       const input = resources.input.get();
+      const tuning = resources.tuning.get();
       const director = resources.director.get();
 
       if (input.lastUsed === 'desktop' || input.lastUsed === 'gamepad') {
@@ -150,12 +211,18 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
       const flowTag = machines.flow.get()._tag;
       let startRequested = false;
       let togglePauseRequested = false;
+      let restartRequested = false;
+      let shrinePickIndex: 0 | 1 | 2 | null = null;
 
       for (const intent of events.intents.all()) {
         if (intent._tag === 'StartRun') {
           startRequested = true;
         } else if (intent._tag === 'TogglePause') {
           togglePauseRequested = true;
+        } else if (intent._tag === 'RestartRun') {
+          restartRequested = true;
+        } else if (intent._tag === 'PickShrineRune') {
+          shrinePickIndex = intent.choiceIndex;
         } else if (intent._tag === 'SetAimPoint') {
           const cur = resources.director.get();
           resources.director.set({
@@ -167,10 +234,286 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
         }
       }
 
+      // Keyboard / Gamepad choices inside ShrineChoice modal.
+      if (flowTag === 'ShrineChoice' && shrinePickIndex === null) {
+        if (input.actions.choice1.pressed) shrinePickIndex = 0;
+        else if (input.actions.choice2.pressed) shrinePickIndex = 1;
+        else if (input.actions.choice3.pressed) shrinePickIndex = 2;
+      }
+
+      // One-press restart on Victory / Defeat via R / Select or Enter / A.
+      if (
+        (flowTag === 'Victory' || flowTag === 'Defeat') &&
+        (input.actions.restart.pressed || input.actions.confirm.pressed)
+      ) {
+        restartRequested = true;
+      }
+
+      // Clean world reset on RestartRun from Playing, Paused, Victory, or Defeat.
+      if (
+        restartRequested &&
+        (flowTag === 'Playing' ||
+          flowTag === 'Paused' ||
+          flowTag === 'Victory' ||
+          flowTag === 'Defeat')
+      ) {
+        for (const { count, entities } of queries.enemies.each()) {
+          for (let i = 0; i < count; i++) commands.despawn(entities[i]!);
+        }
+        for (const { count, entities } of queries.projectiles.each()) {
+          for (let i = 0; i < count; i++) commands.despawn(entities[i]!);
+        }
+        for (const { count, entities } of queries.telegraphs.each()) {
+          for (let i = 0; i < count; i++) commands.despawn(entities[i]!);
+        }
+        for (const { count, entities } of queries.shards.each()) {
+          for (let i = 0; i < count; i++) commands.despawn(entities[i]!);
+        }
+        for (const { count, entities } of queries.echoes.each()) {
+          for (let i = 0; i < count; i++) commands.despawn(entities[i]!);
+        }
+
+        const spawn = tuning.arena.playerSpawn;
+        const heroTf = {
+          position: { x: spawn.x, y: spawn.y, z: spawn.z },
+          rotation: quatFromAxisAngle({ x: 0, y: 1, z: 0 }, Math.PI),
+          scale: { x: 1, y: 1, z: 1 },
+        };
+        for (const {
+          count,
+          hero,
+          combat,
+          progression,
+          health,
+          velocity,
+          transform,
+          prevTransform,
+        } of queries.heroes.each()) {
+          for (let i = 0; i < count; i++) {
+            const curState = combat.get(i);
+            if (curState._tag !== 'Idle') {
+              const resetStateRes = combat.transition(i, {
+                from: curState._tag,
+                to: 'Idle',
+              });
+              if (!resetStateRes.ok) continue;
+            }
+            hero[i] = {
+              facingYaw: Math.PI,
+              aether: tuning.hero.baseMaxAether,
+              maxAether: tuning.hero.baseMaxAether,
+              attackPower: tuning.hero.baseAttackPower,
+              dashCharges: tuning.hero.dashMaxCharges,
+              maxDashCharges: tuning.hero.dashMaxCharges,
+              dashRechargeAt: null,
+              invulnUntil: null,
+              hyperArmorUntil: null,
+              throwCooldownUntil: null,
+              warpCooldownUntil: null,
+              comboStep: 0,
+              comboResetAt: null,
+              attackBuffer: ActionBuffer.empty(),
+              dashBuffer: ActionBuffer.empty(),
+              dodgeCoyote: CoyoteWindow.empty(),
+              chronoCritReady: false,
+              hitFlashUntil: null,
+            };
+            progression[i] = {
+              level: 1,
+              xp: 0,
+              xpToNext: tuning.progression.baseXpToNext,
+              flaskCharges: tuning.hero.maxFlaskCharges,
+              maxFlaskCharges: tuning.hero.maxFlaskCharges,
+              flaskProgress: 0,
+              runes: [],
+            };
+            health[i] = {
+              hp: tuning.hero.baseMaxHp,
+              maxHp: tuning.hero.baseMaxHp,
+            };
+            velocity[i] = { vx: 0, vy: 0, vz: 0 };
+            transform[i] = heroTf;
+            prevTransform[i] = heroTf;
+          }
+        }
+
+        const bladeTf = {
+          position: { x: spawn.x, y: 1.0, z: spawn.z },
+          rotation: QUAT_IDENTITY,
+          scale: { x: 1, y: 1, z: 1 },
+        };
+        for (const { count, blade, state, transform, prevTransform } of queries.blades.each()) {
+          for (let i = 0; i < count; i++) {
+            const bState = state.get(i);
+            if (bState._tag !== 'Stowed') {
+              const stowRes = state.transition(i, {
+                from: bState._tag,
+                to: 'Stowed',
+              });
+              if (!stowRes.ok) continue;
+            }
+            blade[i] = { spinAngle: 0, tetheredCount: 0, hitEntityIds: [] };
+            transform[i] = bladeTf;
+            prevTransform[i] = bladeTf;
+          }
+        }
+
+        for (const { count, shrine } of queries.shrines.each()) {
+          for (let i = 0; i < count; i++) {
+            const sh = shrine[i]!;
+            shrine[i] = {
+              zone: sh.zone,
+              unlocked: false,
+              used: false,
+              interactRadius: sh.interactRadius,
+            };
+          }
+        }
+        for (const { count, gate } of queries.gates.each()) {
+          for (let i = 0; i < count; i++) {
+            const g = gate[i]!;
+            gate[i] = {
+              zone: g.zone,
+              z: g.z,
+              halfWidth: g.halfWidth,
+              open: false,
+            };
+          }
+        }
+
+        const curDir = resources.director.get();
+        resources.director.set({
+          currentZone: 'causeway',
+          highestZoneUnlocked: 'causeway',
+          waveIndex: 0,
+          zone0Cleared: false,
+          zone1Cleared: false,
+          zone2Cleared: false,
+          chronoUntil: null,
+          chronoDurationSteps: Math.max(1, Math.round(tuning.chrono.durationSec * gameClock.hz)),
+          chronoTriggerCount: 0,
+          kills: 0,
+          poiseBreaks: 0,
+          executions: 0,
+          riftRuptures: 0,
+          damageDealt: 0,
+          damageTaken: 0,
+          runStartStep: time.step,
+          runEndStep: null,
+          activeShrineZone: null,
+          shrineChoices: [],
+          bossActive: false,
+          bossPhase: 1,
+          bossSummonedAdds: false,
+          playerAimX: 0,
+          playerAimZ: -1,
+          aimMode: 'keyboard',
+          lastInputDevice: curDir.lastInputDevice,
+        });
+
+        if (flowTag !== 'Playing') {
+          nextMachines.flow.transition({ from: flowTag, to: 'Playing' });
+        }
+        events.sfx.emit({ cue: 'ui_click' });
+        events.simLog.emit({
+          level: 'info',
+          category: 'flow',
+          message: 'Run restarted',
+        });
+        return;
+      }
+
+      // Apply selected 1-of-3 Rune relic inside ShrineChoice modal and resume Playing.
+      if (flowTag === 'ShrineChoice' && shrinePickIndex !== null) {
+        const curDir = resources.director.get();
+        const chosenRune = curDir.shrineChoices[shrinePickIndex];
+        if (chosenRune !== undefined) {
+          let shrineX = 0;
+          let shrineZ = 0;
+          for (const { count, shrine, transform } of queries.shrines.each()) {
+            for (let i = 0; i < count; i++) {
+              const sh = shrine[i]!;
+              if (sh.zone === curDir.activeShrineZone) {
+                shrine[i] = { ...sh, used: true };
+                shrineX = transform[i]!.position.x;
+                shrineZ = transform[i]!.position.z;
+              }
+            }
+          }
+
+          for (const { count, progression, health } of queries.heroes.each()) {
+            if (count === 0) break;
+            const curProg = progression[0]!;
+            const curHealth = health[0]!;
+            const nextRunes = curProg.runes.includes(chosenRune)
+              ? curProg.runes
+              : [...curProg.runes, chosenRune];
+
+            let nextMaxHp = curHealth.maxHp;
+            let nextHp = curHealth.hp;
+            let nextMaxFlasks = curProg.maxFlaskCharges;
+            let nextFlasks = curProg.flaskCharges;
+
+            if (chosenRune === 'iron_aegis') {
+              nextMaxHp += tuning.runes.iron_aegis.maxHpBonus;
+              nextHp += tuning.runes.iron_aegis.maxHpBonus;
+              nextMaxFlasks += tuning.runes.iron_aegis.extraFlaskCharges;
+              nextFlasks += tuning.runes.iron_aegis.extraFlaskCharges;
+            }
+
+            // Shrine Blessing: heal 35% Max HP + refill 1 Flask charge.
+            const blessingHeal = Math.max(
+              1,
+              Math.round(nextMaxHp * tuning.progression.shrineHealPercent),
+            );
+            nextHp = Math.min(nextMaxHp, nextHp + blessingHeal);
+            nextFlasks = Math.min(nextMaxFlasks, nextFlasks + 1);
+
+            health[0] = { hp: nextHp, maxHp: nextMaxHp };
+            progression[0] = {
+              ...curProg,
+              flaskCharges: nextFlasks,
+              maxFlaskCharges: nextMaxFlasks,
+              runes: nextRunes,
+            };
+            break;
+          }
+
+          resources.director.set({
+            ...curDir,
+            activeShrineZone: null,
+            shrineChoices: [],
+          });
+          events.feedback.emit({
+            _tag: 'ShrinePicked',
+            rune: chosenRune,
+            x: shrineX,
+            z: shrineZ,
+          });
+          events.sfx.emit({
+            cue: 'shrine_pick',
+            position: { x: shrineX, y: 1.2, z: shrineZ },
+          });
+          events.simLog.emit({
+            level: 'info',
+            category: 'progression',
+            message: `Shrine rune picked: ${chosenRune}`,
+          });
+          nextMachines.flow.transition({ from: 'ShrineChoice', to: 'Playing' });
+          return;
+        }
+      }
+
       if (
         flowTag === 'Title' &&
         (startRequested || input.actions.confirm.pressed || input.actions.attack.pressed)
       ) {
+        const curDir = resources.director.get();
+        resources.director.set({
+          ...curDir,
+          runStartStep: time.step,
+          runEndStep: null,
+        });
         nextMachines.flow.transition({ from: 'Title', to: 'Playing' });
         events.sfx.emit({ cue: 'ui_click' });
         events.simLog.emit({
@@ -2895,6 +3238,7 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
   );
 
   const { StepZoneAndBossDirector, StepEnemiesAndBoss } = createEnemySystems(Game, GameFlow);
+  const { StepProgressionAndShrines } = createProgressionSystems(Game, GameFlow);
 
   const StepProjectilesAndShards = Game.System(
     'Game/StepProjectilesAndShards',
@@ -3636,6 +3980,7 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
     StepZoneAndBossDirector,
     StepEnemiesAndBoss,
     StepProjectilesAndShards,
+    StepProgressionAndShrines,
     Game.Schedule.applyDeferred(),
     Game.Schedule.applyStateTransitions(),
   );
