@@ -24,6 +24,7 @@ import {
   evaluateHeroIncomingDamage,
   getComboSpec,
   hasRune,
+  isPointInTelegraph,
   isTargetInMeleeArc,
   nextMeleeComboStep,
   normalizeDirXZ,
@@ -440,6 +441,12 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             telegraph: Game.Query.read(Telegraph),
           },
         }),
+        projectiles: Game.Query({
+          selection: {
+            projectile: Game.Query.read(Projectile),
+            transform: Game.Query.read(transform3D.Transform),
+          },
+        }),
         gates: Game.Query({
           selection: {
             gate: Game.Query.read(ZoneGate),
@@ -593,6 +600,10 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             nextComboResetAt = null;
           }
           let nextChronoCritReady = curHero.chronoCritReady;
+          let nextThrowCooldownUntil = curHero.throwCooldownUntil;
+          if (nextThrowCooldownUntil !== null && Clock.reached(time, nextThrowCooldownUntil)) {
+            nextThrowCooldownUntil = null;
+          }
           let nextWarpCooldownUntil = curHero.warpCooldownUntil;
           if (nextWarpCooldownUntil !== null && Clock.reached(time, nextWarpCooldownUntil)) {
             nextWarpCooldownUntil = null;
@@ -1717,6 +1728,142 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             vz = 0;
           }
 
+          // 5b. Perfect-Dodge Chrono-Break detection while Dashing or WarpStriking.
+          const canCheckDashChrono =
+            activeCombat._tag === 'Dashing' && !activeCombat.chronoTriggered;
+          const latestDirForChrono = resources.director.get();
+          const chronoCurrentlyActive =
+            latestDirForChrono.chronoUntil !== null &&
+            !Clock.reached(time, latestDirForChrono.chronoUntil);
+          const canCheckWarpChrono =
+            activeCombat._tag === 'WarpStriking' && !chronoCurrentlyActive;
+
+          if (canCheckDashChrono || canCheckWarpChrono) {
+            const pad = curCol.radius + tuning.chrono.dodgeDetectPadding;
+            let dodgedThreat = false;
+
+            // Check danger / late-windup telegraphs at start or end of this dodge step.
+            for (const { count: tCount, telegraph } of queries.telegraphs.each()) {
+              for (let t = 0; t < tCount; t++) {
+                const tg = telegraph[t]!;
+                if (!tg.danger && tg.progress < 0.55) continue;
+                if (
+                  isPointInTelegraph(resolved.x, resolved.z, tg, pad) ||
+                  isPointInTelegraph(curTf.position.x, curTf.position.z, tg, pad)
+                ) {
+                  dodgedThreat = true;
+                  break;
+                }
+              }
+              if (dodgedThreat) break;
+            }
+
+            // Check enemy projectiles sweeping near the dodging Hero.
+            if (!dodgedThreat) {
+              for (const { count: pCount, projectile, transform: pTf } of queries.projectiles.each()) {
+                for (let p = 0; p < pCount; p++) {
+                  const pr = projectile[p]!;
+                  if (pr.owner !== 'enemy') continue;
+                  const pt = pTf[p]!;
+                  const r = pr.radius + pad;
+                  const seg = pointToSegmentDistSqXZ(
+                    pt.position.x,
+                    pt.position.z,
+                    curTf.position.x,
+                    curTf.position.z,
+                    resolved.x,
+                    resolved.z,
+                  );
+                  if (seg.distSq <= r * r) {
+                    dodgedThreat = true;
+                    break;
+                  }
+                }
+                if (dodgedThreat) break;
+              }
+            }
+
+            // Check enemies currently in Active or late-Windup frames within melee reach.
+            if (!dodgedThreat) {
+              for (const {
+                count: eCount,
+                enemy: eColData,
+                state: eSt,
+                collider: eCyl,
+                transform: eTf,
+              } of queries.enemies.each()) {
+                for (let e = 0; e < eCount; e++) {
+                  const st = eSt.get(e);
+                  const en = eColData[e]!;
+                  const isLateWindup =
+                    st._tag === 'Windup' && en.phaseUnits * 100 >= en.phaseTargetUnits * 55;
+                  if (st._tag !== 'Active' && !isLateWindup) continue;
+                  const etf = eTf[e]!;
+                  const spec = tuning.enemies[en.archetype];
+                  const reach = spec.attackRange + eCyl[e]!.radius + pad;
+                  const dx = resolved.x - etf.position.x;
+                  const dz = resolved.z - etf.position.z;
+                  if (dx * dx + dz * dz <= reach * reach) {
+                    dodgedThreat = true;
+                    break;
+                  }
+                }
+                if (dodgedThreat) break;
+              }
+            }
+
+            if (dodgedThreat) {
+              const hasChronoEdge = hasRune(curProg.runes, 'chrono_edge');
+              const chronoSec =
+                tuning.chrono.durationSec *
+                (hasChronoEdge ? tuning.runes.chrono_edge.durationMult : 1);
+              const chronoDur = durationFromSec(chronoSec);
+              const chronoUntil = Clock.deadline(time, chronoDur);
+
+              const dirNow = resources.director.get();
+              resources.director.set({
+                ...dirNow,
+                chronoUntil,
+                chronoDurationSteps: Math.max(1, chronoDur.steps),
+                chronoTriggerCount: dirNow.chronoTriggerCount + 1,
+              });
+
+              // Refresh dash & Riftblade cooldowns, restore Aether, and prime guaranteed Rift Crit.
+              nextDashCharges = curHero.maxDashCharges;
+              nextDashRechargeAt = null;
+              nextThrowCooldownUntil = null;
+              nextWarpCooldownUntil = null;
+              nextAether = Math.min(curHero.maxAether, nextAether + tuning.chrono.aetherRestore);
+              nextChronoCritReady = true;
+
+              if (activeCombat._tag === 'Dashing') {
+                const markRes = combat.update(i, {
+                  state: 'Dashing',
+                  data: (cur) => ({
+                    endAt: cur.endAt,
+                    dirX: cur.dirX,
+                    dirZ: cur.dirZ,
+                    chronoTriggered: true,
+                  }),
+                });
+                if (markRes.ok) {
+                  activeCombat = combat.get(i);
+                }
+              }
+
+              events.feedback.emit({
+                _tag: 'ChronoBreakTriggered',
+                x: resolved.x,
+                z: resolved.z,
+                durationSec: chronoSec,
+              });
+              events.sfx.emit({
+                cue: 'chrono_break',
+                position: { x: resolved.x, y: curTf.position.y, z: resolved.z },
+              });
+            }
+          }
+
           velocity[i] = { vx, vy: 0, vz };
           hero[i] = {
             ...curHero,
@@ -1726,6 +1873,7 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
             dashRechargeAt: nextDashRechargeAt,
             invulnUntil: nextInvulnUntil,
             hyperArmorUntil: nextHyperArmorUntil,
+            throwCooldownUntil: nextThrowCooldownUntil,
             warpCooldownUntil: nextWarpCooldownUntil,
             comboStep: nextComboStep,
             comboResetAt: nextComboResetAt,
@@ -2745,6 +2893,86 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
     },
   );
 
+  const StepEnemiesAndBoss = Game.System(
+    'Game/StepEnemiesAndBoss',
+    {
+      resources: {
+        time: Game.System.readResource(gameClock.Time),
+        tuning: Game.System.readResource(Tuning),
+        director: Game.System.readResource(Director),
+      },
+      queries: {
+        enemies: Game.Query({
+          selection: {
+            enemy: Game.Query.write(Enemy),
+            state: Game.Query.write(EnemyState),
+            poise: Game.Query.write(Poise),
+          },
+        }),
+      },
+      when: [isPlaying],
+    },
+    ({ resources, queries }) => {
+      const time = resources.time.get();
+      const dt = time.dt;
+      const tuning = resources.tuning.get();
+      const director = resources.director.get();
+      const chronoActive =
+        director.chronoUntil !== null && !Clock.reached(time, director.chronoUntil);
+      const unitStep = chronoActive
+        ? tuning.chrono.enemyTimeUnitsChrono
+        : tuning.chrono.enemyTimeUnitsNormal;
+
+      queries.enemies.eachById((batch, idx) => {
+        const st = batch.state.get(idx);
+        if (st._tag === 'Dead') return;
+
+        const curPoise = batch.poise[idx]!;
+        if (st._tag === 'Staggered') {
+          if (Clock.reached(time, st.endAt)) {
+            const recRes = batch.state.transition(idx, { from: 'Staggered', to: 'Chase' });
+            if (recRes.ok) {
+              batch.poise[idx] = {
+                poise: curPoise.maxPoise,
+                maxPoise: curPoise.maxPoise,
+                staggeredUntil: null,
+                regenAfter: null,
+              };
+            }
+          }
+          return;
+        }
+
+        // Delayed Poise regeneration after poise regen delay expires.
+        if (
+          curPoise.poise < curPoise.maxPoise &&
+          curPoise.regenAfter !== null &&
+          Clock.reached(time, curPoise.regenAfter)
+        ) {
+          const nextPoise = Math.min(
+            curPoise.maxPoise,
+            curPoise.poise + tuning.poise.regenPerSec * dt,
+          );
+          batch.poise[idx] = {
+            poise: nextPoise,
+            maxPoise: curPoise.maxPoise,
+            staggeredUntil: null,
+            regenAfter: nextPoise >= curPoise.maxPoise ? null : curPoise.regenAfter,
+          };
+        }
+
+        // Deterministic integer phaseUnits cadence (1 during Chrono-Break vs 3 normally).
+        const curEnemy = batch.enemy[idx]!;
+        if (st._tag === 'Windup' || st._tag === 'Active' || st._tag === 'Recovery') {
+          batch.enemy[idx] = {
+            ...curEnemy,
+            phaseUnits: curEnemy.phaseUnits + unitStep,
+          };
+        }
+      });
+    },
+  );
+
   const StepProjectilesAndShards = Game.System(
     'Game/StepProjectilesAndShards',
     {
@@ -3482,6 +3710,7 @@ export function createGameSystems(Game: BoundGame, GameFlow: GameFlowMachine) {
     SnapshotPrevTransform3D,
     StepHeroControlAndCombat,
     StepRiftblade,
+    StepEnemiesAndBoss,
     StepProjectilesAndShards,
     Game.Schedule.applyDeferred(),
     Game.Schedule.applyStateTransitions(),
