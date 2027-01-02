@@ -350,3 +350,15 @@ Every simulation mechanic, edge case, and persistence contract is verified headl
 - Run `node scripts/publish-game.mjs games/riftblade --build` and `pnpm run validate`.
 - Local subpath smoke check via `pnpm run preview` at `http://127.0.0.1:4173/brought-games/` -> click **Play** -> `http://127.0.0.1:4173/brought-games/games/riftblade/` (zero 404s or console errors).
 - Commit specific paths (`games/riftblade`, `site/games/riftblade`, `site/games.json`), push to `origin main`, watch GitHub Pages workflow (`gh run watch`), and verify `https://bratyxd.github.io/brought-games/games/riftblade/` returns HTTP 200.
+
+---
+
+## Deviations
+
+Minor implementation adjustments made cleanly during Wave 2 without breaking the shared contract (`SAVE_FINGERPRINT` remained `4ca86d1175587990`):
+
+1. **Renderable Kind & Asset Mapping (`src/view/render.ts`)**: Aligned directly with the committed `src/sim/schema.ts` `Renderable3DKind` union (`enemy_sentinel` -> `./models/characters/enemy_brute.glb`, `projectile_gale` for hero Gale Cleave waves).
+2. **Return to Title from Victory/Defeat (`src/main.ts`)**: Implemented "Title Screen" action via `Snapshot.restore` of the clean initial post-setup Title snapshot instead of adding a new `ReturnToTitle` variant to `HostIntentPayload`.
+3. **Sunken Citadel Visual Polish (`src/view/scene.ts`)**: Elevated the 3 courtyards and 2 bridges on stone terrace skirts/buttresses above a shimmering sunlit azure-teal sunken basin (`y = -4.2`) with 12 flanking terrace ruin islands, and refined gameplay chase camera pitch to `0.72 rad` (`~41°`, `0.74 rad` during boss) / Title camera to `0.42 rad` for stronger 3D silhouette and horizon depth.
+4. **Boss Phase 2 & Sentinel Flanking Tuning (`src/sim/enemies.ts`)**: Boss Phase 2 queues `attackPattern = 3` immediately upon Phase 2 awakening so the Cross-Arena Rift Beam Lanes showcase right away; Ironbound Sentinels require the Hero inside their front `0.75 rad` cone before winding up (no instant 180° snap) so Riftblade throw + Warp-Strike/Recall-Rip flanking plays tactically.
+
